@@ -17,8 +17,15 @@ const daysTo = d => gap(today(), d);
 const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-const phaseIx = id => PHASES.findIndex(p => p.id === id);
-const validPhase = p => PHASES.some(x => x.id === p) ? p : PHASES[0].id;
+const validPhase = p => S.phases.some(x => x.id === p) ? p : S.phases[0].id;
+const short = p => p.name.replace(/\s*목표$/, '') || p.name;
+const ymOf = d => d.slice(0, 7);
+const nextYm = ym => { let [y, m] = ym.split('-').map(Number); if (++m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
+// "2027-01" → 1월 목표, 마감 1월 31일
+function monthPhase(ym, color) {
+  const [y, m] = ym.split('-').map(Number);
+  return { id: 'm' + ym.replace('-', ''), name: `${m}월 목표`, end: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), color };
+}
 
 // 아케인심볼: 20레벨까지 남은 메소(억)와 심볼 개수
 function symLeft(sym) {
@@ -34,14 +41,23 @@ const fresh = () => clean(DEFAULTS);
 // 저장본, 붙여넣은 백업, 동기화된 데이터는 모두 이 함수를 거친다
 function clean(d) {
   if (!d || !Array.isArray(d.items)) throw new Error('형식');
-  const v = d.v | 0, seen = new Set();
+  const v = d.v | 0, seen = new Set(), pseen = new Set();
+  let phases = (Array.isArray(d.phases) ? d.phases : []).slice(0, 24).filter(p => p && typeof p === 'object').map((p, n) => {
+    let id = String(p.id ?? '').replace(/[^\w-]/g, '') || 'p' + n;
+    while (pseen.has(id)) id += 'x';
+    pseen.add(id);
+    return { id, name: str(p.name, 30) || '이름 없는 기간', end: isDate(p.end) ? p.end : null, color: Math.min(7, Math.max(0, Math.round(num(p.color) ?? n % 8))) };
+  });
+  // v3 이전 저장본은 예전 고정 기간, 새로 온 사람은 이번 달·다음 달
+  if (!phases.length) phases = v && v < 3 ? clone(LEGACY_PHASES) : [monthPhase(ymOf(today()), 0), monthPhase(nextYm(ymOf(today())), 1)];
+  const vp = p => phases.some(x => x.id === p) ? p : phases[0].id;
   const items = d.items.slice(0, 200).filter(i => i && typeof i === 'object').map((i, n) => {
     let id = String(i.id ?? '').replace(/[^\w-]/g, '') || 'i' + n;
     while (seen.has(id)) id += 'x';
     seen.add(id);
     const price = num(i.price);
     const o = {
-      id, name: str(i.name || '이름 없음', 40), slot: str(i.slot, 20), phase: validPhase(i.phase),
+      id, name: str(i.name || '이름 없음', 40), slot: str(i.slot, 20), phase: vp(i.phase),
       lv: num(i.lv) ?? 0, sf: !!i.sf, first: !!i.first, star: star(i.star), pot: str(i.pot, 30),
       price, base: 'base' in i ? num(i.base) : price, memo: str(i.memo, 200), done: !!i.done,
       kind: i.kind === 'sym' ? 'sym' : 'gear', match: str(i.match, 40), cur: i.cur == null || i.cur === '' ? null : Math.min(30, Math.round(num(i.cur) ?? 0)),
@@ -62,9 +78,9 @@ function clean(d) {
   });
   // v1 → v2: 기본 아이템에 API 이름 채우고 아케인심볼 추가
   if (v < 2) {
-    for (const it of items) { const def = DEFAULTS.items.find(x => x.id === it.id); if (def?.match && !it.match) it.match = def.match; }
+    for (const it of items) { const def = LEGACY.items.find(x => x.id === it.id); if (def?.match && !it.match) it.match = def.match; }
     if (!items.some(i => i.kind === 'sym')) {
-      const def = clean({ items: [DEFAULTS.items.find(x => x.kind === 'sym')], v: 2 }).items[0];
+      const def = clean({ items: [LEGACY.items.find(x => x.kind === 'sym')], v: 2, phases }).items[0];
       const last = items.map(i => i.phase).lastIndexOf(def.phase);
       items.splice(last + 1, 0, def);
     }
@@ -72,10 +88,10 @@ function clean(d) {
   const byDate = new Map();
   for (const l of Array.isArray(d.log) ? d.log : []) if (l && isDate(l.d) && num(l.m) != null) byDate.set(l.d, num(l.m));
   return {
-    v: 2, t: num(d.t) ?? 0, meso: num(d.meso) ?? 0, priceDate: str(d.priceDate, 30), items,
+    v: 3, phases, t: num(d.t) ?? 0, meso: num(d.meso) ?? 0, priceDate: str(d.priceDate, 30), items,
     log: [...byDate].sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-400).map(([d, m]) => ({ d, m })),
     spend: (Array.isArray(d.spend) ? d.spend : []).filter(s => s && isDate(s.d)).slice(-400).map(s => ({ d: s.d, a: sgn(s.a) })),
-    inc: (Array.isArray(d.inc) ? d.inc : []).slice(0, 100).filter(x => x && typeof x === 'object').map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('n'), name: str(x.name, 40), amt: num(x.amt), phase: validPhase(x.phase), done: !!x.done })),
+    inc: (Array.isArray(d.inc) ? d.inc : []).slice(0, 100).filter(x => x && typeof x === 'object').map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('n'), name: str(x.name, 40), amt: num(x.amt), phase: vp(x.phase), done: !!x.done })),
     events: (Array.isArray(d.events) ? d.events : []).slice(0, 100).filter(x => x && isDate(x.d)).map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('e'), d: x.d, t: str(x.t, 20), memo: str(x.memo, 60) })),
     api: { name: str(d.api?.name, 20), at: str(d.api?.at, 16) },
   };
@@ -86,7 +102,7 @@ let S;
 try { S = clean(JSON.parse(localStorage.getItem(KEY))); } catch { S = fresh(); }
 const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 const save = () => { S.t = Date.now(); saveLocal(); sync.push(); };
-const ordered = () => PHASES.flatMap(p => S.items.filter(i => i.phase === p.id));
+const ordered = () => S.phases.flatMap(p => S.items.filter(i => i.phase === p.id));
 const find = id => S.items.find(i => i.id === id);
 const cost = i => (i.price ?? 0) + (i.sfc ?? 0);
 const priced = i => i.price != null || i.sfc != null;
@@ -131,11 +147,11 @@ function top() {
 
   // 보유 메소를 순서대로 부어서 어디까지 닿는지
   let pool = S.meso;
-  $('road').innerHTML = PHASES.map(p => {
+  $('road').innerHTML = S.phases.map(p => {
     const its = list.filter(i => i.phase === p.id);
     if (!its.length) return '';
     const sum = its.reduce((t, i) => t + cost(i), 0);
-    return `<div class="mon" style="flex-grow:${sum || 1};--c:var(--${p.id})"><p>${p.short}<small>${sum ? fmt(sum) : '시세 미입력'}</small></p><div>${its.map(i => {
+    return `<div class="mon" style="flex-grow:${sum || 1};--c:var(--p${p.color})"><p>${esc(short(p))}<small>${sum ? fmt(sum) : '시세 미입력'}</small></p><div>${its.map(i => {
       let w = 0;
       if (!i.done && cost(i)) { const use = Math.min(pool, cost(i)); pool -= use; w = use / cost(i) * 100; }
       return `<i class="${i.done ? 'done' : !priced(i) ? 'none' : ''}" style="flex-grow:${cost(i) || 1}" title="${esc(i.name)} ${priced(i) ? fmt(cost(i)) : '시세 미입력'}"><b style="width:${w}%"></b><span>${esc(i.name)}</span></i>`;
@@ -153,7 +169,7 @@ function top() {
 function heads() {
   let cum = -S.meso; // 앞 시기 목표까지 다 사는 데 더 필요한 메소
   const rt = rate();
-  for (const p of PHASES) {
+  for (const p of S.phases) {
     const its = S.items.filter(i => i.phase === p.id), left = its.filter(i => !i.done);
     const rest = left.reduce((t, i) => t + cost(i), 0), d = p.end ? daysTo(p.end) + 1 : 0;
     const inc = S.inc.filter(x => !x.done && x.phase === p.id).reduce((t, x) => t + (x.amt ?? 0), 0);
@@ -218,7 +234,7 @@ function renderInc() {
     <input type="checkbox" class="chk" data-a="incdone" aria-label="${esc(x.name)} 받음" ${x.done ? 'checked' : ''}>
     <input data-a="incname" aria-label="이름" placeholder="예: 가엔링 팔기" maxlength="40" value="${esc(x.name)}">
     <span class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-a="incamt" aria-label="금액(억)" placeholder="금액" value="${x.amt ?? ''}">억</span>
-    <select data-a="incphase" aria-label="들어올 시기">${PHASES.map(p => `<option value="${p.id}" ${p.id === x.phase ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
+    <select data-a="incphase" aria-label="들어올 시기">${S.phases.map(p => `<option value="${p.id}" ${p.id === x.phase ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
     <button data-a="incdel" aria-label="삭제">삭제</button></li>`).join('') || '<li class="empty">아직 없어.</li>';
 }
 function renderEvents() {
@@ -239,7 +255,8 @@ function render() {
   top();
   if (document.activeElement !== $('meso')) $('meso').value = S.meso || '';
   $('pricedate').textContent = S.priceDate ? `시세 기준 ${S.priceDate}` : '';
-  $('phases').innerHTML = PHASES.map(p => `<section class="phase" style="--c:var(--${p.id})"><div><h2>${p.name}</h2><p data-head="${p.id}"></p></div><ul>${S.items.filter(i => i.phase === p.id).map(row).join('') || '<li class="empty">비어 있어. 아이템 추가로 채워.</li>'}</ul></section>`).join('');
+  $('phases').innerHTML = S.phases.map(p => `<section class="phase" style="--c:var(--p${p.color})"><div><h2>${esc(p.name)}</h2><p data-head="${p.id}"></p></div><ul>${S.items.filter(i => i.phase === p.id).map(row).join('') || '<li class="empty">비어 있어. 아이템 추가로 채워.</li>'}</ul></section>`).join('');
+  $('start').innerHTML = S.items.length ? '' : `<h2>처음이면 이렇게 시작해</h2><ol><li>"기간 관리"에서 목표 기간을 정해. 지금은 ${S.phases.map(p => esc(p.name)).join(', ')}이 있어.</li><li>"아이템 추가"로 살 템, 시세, 목표 성을 넣어.</li><li>맨 위에 보유 메소를 적어. 매일 고치면 하루 수입이 계산돼.</li></ol>`;
   heads(); renderIncome(); renderInc(); renderEvents(); renderSf();
   if (document.activeElement !== $('api-name')) $('api-name').value = S.api.name;
   $('apistat').textContent = S.api.at ? `마지막으로 불러온 때: ${S.api.at}` : $('apistat').textContent;
@@ -284,15 +301,17 @@ $('phases').addEventListener('click', e => {
 
 // 아이템 추가·수정
 let editing;
-function edit(i) {
+function edit(i, kind = 'gear') {
   editing = i?.id ?? null;
-  const v = i ?? { name: '', slot: '', phase: PHASES[0].id, lv: 160, sf: true, star: 22, pot: '27%', price: null, memo: '', match: '' };
+  const v = i ?? (kind === 'sym' ? { kind: 'sym', name: '아케인심볼 20레벨', slot: '심볼', phase: S.phases[0].id, memo: '', sym: { lv: [1, 1, 1, 1, 1, 1], g: [0, 0, 0, 0, 0, 0] } }
+    : { name: '', slot: '', phase: S.phases[0].id, lv: '', sf: kind === 'gear', star: null, pot: '', price: null, memo: '', match: '' });
   const f = (id, label, val, attr = '') => `<label>${label}<input id="${id}" ${attr} value="${esc(val ?? '')}"></label>`;
   const nums = 'type="number" inputmode="decimal" min="0" step="any"';
   const symFields = v.kind === 'sym' ? `<fieldset><legend>지역별 현재 레벨과 모은 심볼 (목표 20레벨)</legend><div class="symgrid">${SYM.names.map((n, r) => `<span>${n}</span>${f('f-sl' + r, '레벨', v.sym.lv[r], 'type="number" inputmode="numeric" min="1" max="20"')}${f('f-sg' + r, '모은 개수', v.sym.g[r] || '', nums)}`).join('')}</div></fieldset>` : '';
   $('form').innerHTML = `<h2>${i ? '아이템 수정' : '아이템 추가'}</h2>
+    ${i ? '' : `<label>종류<select id="f-kind">${[['gear', '장비 (스타포스 있음)'], ['etc', '기타 (스타포스 없는 템, 비용)'], ['sym', '아케인심볼']].map(([k, t]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}
     <div class="two">${f('f-name', '이름', v.name, 'maxlength="40" required')}${f('f-slot', '부위', v.slot, 'maxlength="20"')}</div>
-    <div class="two"><label>시기<select id="f-phase">${PHASES.map(p => `<option value="${p.id}" ${p.id === v.phase ? 'selected' : ''}>${p.name}</option>`).join('')}</select></label>${v.kind === 'sym' ? '' : f('f-price', '시세(억)', v.price, nums)}</div>
+    <div class="two"><label>시기<select id="f-phase">${S.phases.map(p => `<option value="${p.id}" ${p.id === v.phase ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${v.kind === 'sym' ? '' : f('f-price', '시세(억)', v.price, nums)}</div>
     ${symFields}
     ${v.kind === 'sym' ? '' : `<div class="two">${f('f-star', '목표 성', v.star, 'type="number" inputmode="numeric" min="0" max="30"')}${f('f-lv', '착용 레벨', v.lv || '', 'type="number" inputmode="numeric" min="0" max="300"')}</div>
     ${f('f-pot', '잠재', v.pot, 'maxlength="30"')}
@@ -303,11 +322,13 @@ function edit(i) {
     ${i ? '<div class="row"><button type="button" id="f-up">순서 위로</button><button type="button" id="f-down">순서 아래로</button></div>' : ''}
     <div class="row end">${i ? '<button type="button" id="f-del" class="del">삭제</button>' : ''}<button type="button" id="f-x">취소</button><button class="main" value="ok">저장</button></div>`;
   $('f-x').onclick = () => $('dlg').close();
+  if (!i) $('f-kind').onchange = e => edit(null, e.target.value);
   if (i) {
     $('f-del').onclick = () => { $('dlg').close(); undoable(`${i.name} 삭제함.`, () => { S.items = S.items.filter(x => x.id !== i.id); }); };
     $('f-up').onclick = () => move(i.id, -1); $('f-down').onclick = () => move(i.id, 1);
   }
-  $('dlg').showModal();
+  if (!$('dlg').open) $('dlg').showModal();
+  $('f-name').focus();
 }
 function move(id, dir) {
   const it = find(id), same = S.items.filter(x => x.phase === it.phase), to = same[same.indexOf(it) + dir];
@@ -317,19 +338,81 @@ function move(id, dir) {
 }
 $('form').addEventListener('submit', () => {
   const old = editing && find(editing), val = id => $(id)?.value ?? '';
-  if (old?.kind === 'sym') {
-    Object.assign(old, { name: val('f-name').trim() || old.name, slot: val('f-slot').trim(), phase: val('f-phase'), memo: val('f-memo').trim() });
-    old.sym = { lv: SYM.names.map((_, r) => Math.min(20, Math.max(1, Math.round(num(val('f-sl' + r)) ?? 1)))), g: SYM.names.map((_, r) => Math.round(num(val('f-sg' + r)) ?? 0)) };
-    old.price = old.base = Math.round(symLeft(old.sym).meso * 100) / 100;
+  if (old ? old.kind === 'sym' : val('f-kind') === 'sym') {
+    const it = old ?? { id: uid('u'), kind: 'sym', done: false, sf: false, lv: 0, star: null, pot: '', match: '', cur: null, sfc: null };
+    Object.assign(it, { name: val('f-name').trim() || '아케인심볼 20레벨', slot: val('f-slot').trim(), phase: validPhase(val('f-phase')), memo: val('f-memo').trim() });
+    it.sym = { lv: SYM.names.map((_, r) => Math.min(20, Math.max(1, Math.round(num(val('f-sl' + r)) ?? 1)))), g: SYM.names.map((_, r) => Math.round(num(val('f-sg' + r)) ?? 0)) };
+    it.price = it.base = Math.round(symLeft(it.sym).meso * 100) / 100;
+    if (!old) S.items.push(it);
     return commit();
   }
   const price = num(val('f-price'));
-  const n = { name: val('f-name').trim() || '이름 없음', slot: val('f-slot').trim(), phase: val('f-phase'), price, star: star(val('f-star')), lv: num(val('f-lv')) ?? 0, pot: val('f-pot').trim(), memo: val('f-memo').trim(), match: val('f-match').trim(), sf: $('f-sf').checked, first: $('f-first').checked };
+  const n = { name: val('f-name').trim() || '이름 없음', slot: val('f-slot').trim(), phase: validPhase(val('f-phase')), price, star: star(val('f-star')), lv: num(val('f-lv')) ?? 0, pot: val('f-pot').trim(), memo: val('f-memo').trim(), match: val('f-match').trim(), sf: $('f-sf').checked, first: $('f-first').checked };
   if (old) { Object.assign(old, n); if (old.base == null) old.base = price; }
   else S.items.push({ id: uid('u'), base: price, done: false, kind: 'gear', cur: null, sfc: null, ...n });
   commit();
 });
 $('add').onclick = () => edit();
+
+// 기간 관리
+function phRender() {
+  const last = [...S.phases].reverse().find(p => p.end), ym = last ? nextYm(ymOf(last.end)) : ymOf(today());
+  $('phform').innerHTML = `<h2>기간 관리</h2>
+    <p class="note">목표를 묶는 기간이야. 위에 있는 기간부터 메소를 채워서 계산해. 마감일을 비우면 "하루 필요 메소"는 안 나와.</p>
+    <ul class="phl">${S.phases.map((p, k) => `<li data-id="${p.id}"><span class="sw" style="--c:var(--p${p.color})"></span>
+      <label class="grow">이름<input data-a="phname" maxlength="30" value="${esc(p.name)}"></label>
+      <label>마감<input type="date" data-a="phend" value="${p.end || ''}"></label>
+      <label>색<select data-a="phcolor">${COLORS.map((c, ci) => `<option value="${ci}" ${ci === p.color ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+      <span class="row"><button type="button" data-a="phup" ${k ? '' : 'disabled'} aria-label="${esc(p.name)} 위로">위로</button><button type="button" data-a="phdown" ${k < S.phases.length - 1 ? '' : 'disabled'} aria-label="${esc(p.name)} 아래로">아래로</button><button type="button" class="del" data-a="phdel" ${S.phases.length > 1 ? '' : 'disabled'}>삭제</button></span></li>`).join('')}</ul>
+    <div class="row add"><label>월로 추가<input type="month" id="ph-m" value="${ym}"></label><button type="button" id="ph-addm">월 추가</button><button type="button" id="ph-add">이름 직접 정해서 추가</button></div>
+    <p id="ph-err" class="err" role="alert"></p>
+    <div class="row end"><button class="main" value="ok">완료</button></div>`;
+}
+const freeColor = () => { const used = new Set(S.phases.map(p => p.color)); return [0, 1, 2, 3, 4, 5, 6, 7].find(c => !used.has(c)) ?? S.phases.length % 8; };
+$('phmgr').onclick = () => { phRender(); $('phdlg').showModal(); };
+$('phform').addEventListener('change', e => {
+  const p = S.phases.find(x => x.id === e.target.closest('[data-id]')?.dataset.id), a = e.target.dataset.a;
+  if (!p) return;
+  if (a === 'phname') p.name = e.target.value.trim().slice(0, 30) || p.name;
+  if (a === 'phend') p.end = isDate(e.target.value) ? e.target.value : null;
+  if (a === 'phcolor') { p.color = +e.target.value; e.target.closest('li').querySelector('.sw').style.setProperty('--c', `var(--p${p.color})`); }
+  commit();
+});
+$('phform').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('ph-err').textContent = '';
+  if (b.id === 'ph-addm') {
+    const ym = $('ph-m').value;
+    if (!/^\d{4}-\d\d$/.test(ym)) return;
+    const p = monthPhase(ym, freeColor());
+    if (S.phases.some(x => x.id === p.id)) { $('ph-err').textContent = `${p.name}은 이미 있어.`; return; }
+    const at = S.phases.findIndex(x => x.end && x.end > p.end);
+    S.phases.splice(at < 0 ? S.phases.length : at, 0, p);
+    commit(); phRender(); return;
+  }
+  if (b.id === 'ph-add') {
+    S.phases.push({ id: uid('p'), name: '새 기간', end: null, color: freeColor() });
+    commit(); phRender();
+    const inp = $('phform').querySelector('li:last-child [data-a=phname]'); inp.focus(); inp.select(); return;
+  }
+  const li = b.closest('[data-id]'); if (!li) return;
+  const k = S.phases.findIndex(x => x.id === li.dataset.id), a = b.dataset.a;
+  if (a === 'phup' || a === 'phdown') {
+    const j = a === 'phup' ? k - 1 : k + 1;
+    [S.phases[k], S.phases[j]] = [S.phases[j], S.phases[k]];
+    commit(); phRender(); $('phform').querySelector(`[data-id="${li.dataset.id}"] [data-a=${a}]`)?.focus(); return;
+  }
+  if (a === 'phdel' && S.phases.length > 1) {
+    const p = S.phases[k], to = S.phases[k - 1] || S.phases[k + 1], n = S.items.filter(i => i.phase === p.id).length;
+    undoable(`${p.name} 삭제함.` + (n ? ` 안에 있던 ${n}개는 ${to.name}으로 옮겼어.` : ''), () => {
+      S.items.forEach(i => { if (i.phase === p.id) i.phase = to.id; });
+      S.inc.forEach(x => { if (x.phase === p.id) x.phase = to.id; });
+      S.phases.splice(k, 1);
+    });
+    phRender();
+  }
+});
+
 $('rebase').onclick = () => undoable('지금 시세를 기준으로 저장함.', () => { S.items.forEach(i => { i.base = i.price; }); S.priceDate = kst().slice(0, 16).replace('T', ' '); });
 $('reset').onclick = () => undoable('처음 상태로 돌림.', () => { S = fresh(); });
 
@@ -388,7 +471,7 @@ $('loglist').addEventListener('click', e => {
 });
 
 // 들어올 메소
-$('incadd').onclick = () => { S.inc.push({ id: uid('n'), name: '', amt: null, phase: PHASES[0].id, done: false }); commit(); $('inclist').lastElementChild?.querySelector('[data-a=incname]')?.focus(); };
+$('incadd').onclick = () => { S.inc.push({ id: uid('n'), name: '', amt: null, phase: S.phases[0].id, done: false }); commit(); $('inclist').lastElementChild?.querySelector('[data-a=incname]')?.focus(); };
 $('inclist').addEventListener('input', e => {
   const x = S.inc.find(n => n.id === e.target.closest('[data-id]')?.dataset.id), a = e.target.dataset.a;
   if (!x) return;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>챌섭 스펙업 체크리스트</title>
-<meta name="claude:search" content="메이플스토리 챌린저스 월드 시즌 5 스펙업 체크리스트. 장비 구매 순서를 월별로 체크하고, 보유 메소 기록으로 하루 수입과 예상 달성일을 계산한다. 아케인심볼 강화 비용, 스타포스 기대 비용 계산, 강화 이벤트 일정, 들어올 메소, 넥슨 오픈 API 불러오기가 있다. 노란 상단에 월별 색 로드맵 막대가 있다.">
+<meta name="claude:search" content="메이플스토리 챌린저스 월드 시즌 5 스펙업 체크리스트. 목표 기간을 직접 정해 장비 구매 순서를 체크하고, 보유 메소 기록으로 하루 수입과 예상 달성일을 계산한다. 아케인심볼 강화 비용, 스타포스 기대 비용 계산, 강화 이벤트 일정, 들어올 메소, 넥슨 오픈 API 불러오기가 있다. 노란 상단에 월별 색 로드맵 막대가 있다.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23f2a900' stroke='%233a2413' d='m12 2 3 7 7 .6-5.3 4.7 1.6 7.2L12 17.7 5.7 21.5l1.6-7.2L2 9.6 9 9z'/></svg>">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -36,10 +36,12 @@
   <section id="roadmap" class="tab">
   <div class="bar">
     <p id="pricedate"></p>
+    <button id="phmgr">기간 관리</button>
     <button id="rebase">지금 시세로 기준 갱신</button>
     <button id="add" class="main">아이템 추가</button>
   </div>
   <p class="note">하루 필요 메소는 보유 메소와 들어올 메소를 빼고, 앞 시기 목표까지 합쳐서 그 시기 말일까지 나눈 값이야. 메소 기록이 쌓이면 지금 속도로 언제 끝나는지도 보여줘.</p>
+  <div id="start"></div>
   <div id="phases"></div>
   </section>
 
@@ -104,6 +106,7 @@
 </main>
 
 <dialog id="dlg"><form method="dialog" id="form"></form></dialog>
+<dialog id="phdlg"><form method="dialog" id="phform"></form></dialog>
 <dialog id="sdlg"><form method="dialog" id="sform"></form></dialog>
 <dialog id="pdlg"><form method="dialog">
   <h2>백업 붙여넣기</h2>

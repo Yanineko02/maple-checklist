@@ -3,7 +3,8 @@
 --bg:light-dark(#fff,#1b1511);--ink:light-dark(#2e1c10,#f6ebdd);--soft:light-dark(#6d5a4b,#b9a796);--line:light-dark(#e6ddd3,#3b3028);
 --sun:light-dark(#ffcf24,#4d3700);--mix:light-dark(#fff,#1b1511);--leg:light-dark(#3f8600,#8fce3c);--on-leg:light-dark(#fff,#16230a);
 --star:light-dark(#e59a00,#ffc93d);--red:light-dark(#b3261e,#ff9c8f);--field:light-dark(#fff,#2a211b);
---dec:light-dark(#c62f2f,#ff8a7d);--jan:light-dark(#1c66c9,#7db4ff);--cube:light-dark(#8a3fc0,#d09bf5);--feb:light-dark(#2f7d1b,#8fce3c)}
+--p0:light-dark(#c62f2f,#ff8a7d);--p1:light-dark(#1c66c9,#7db4ff);--p2:light-dark(#8a3fc0,#d09bf5);--p3:light-dark(#2f7d1b,#8fce3c);
+--p4:light-dark(#b85a00,#ffb067);--p5:light-dark(#0b7a74,#5fd3cb);--p6:light-dark(#b82a72,#ff8cc6);--p7:light-dark(#6e4520,#d6a57a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Pretendard Variable",Pretendard,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR",sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
@@ -141,7 +142,15 @@ legend{font-size:14px;font-weight:600;padding:0 4px}
 .res{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px;margin-bottom:8px}
 .res span{display:block;font-size:13px;color:var(--soft)}.res b{font-size:20px}
 .err{color:var(--red);font-weight:600}
-#sdlg{width:min(560px,calc(100vw - 24px))}
+#sdlg,#phdlg{width:min(600px,calc(100vw - 24px))}
+.phl li{display:flex;flex-wrap:wrap;align-items:end;gap:8px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.phl label{font-size:13px}.phl .grow{flex:1 1 150px}.phl select{width:auto}
+.phl .row button{min-height:40px;padding:0 10px;font-size:14px}
+.sw{width:14px;height:44px;border-radius:4px;background:var(--c);flex:none}
+.row.add{align-items:end}.row.add label{font-size:13px}
+button:disabled{opacity:.4;cursor:default}
+#start:not(:empty){margin-top:24px;padding:20px 22px;border:2px dashed var(--line);border-radius:12px}
+#start ol{list-style:decimal;padding-left:1.3em;margin:10px 0 0;display:grid;gap:6px}
 @media(max-width:640px){
 .it{grid-template-columns:44px minmax(0,1fr) 56px;padding:12px 0}
 .it .price{grid-column:2;grid-row:2;text-align:left}
