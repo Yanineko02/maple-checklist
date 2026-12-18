@@ -51,12 +51,12 @@ const statLabel = m => m === 'HP' ? '최대 HP' : m;
 // 잠재 줄들("DEX : +12%")에서 항목 합계
 function lineSum(lines, k) {
   const get = re => lines.reduce((t, L) => { const m = String(L).match(re); return t + (m ? +m[1] : 0); }, 0);
-  const one = { 'all%': /^올스탯 : \+(\d+)%$/, 'atk%': /^공격력 : \+(\d+)%$/, 'mag%': /^마력 : \+(\d+)%$/, atk: /^공격력 : \+(\d+)$/, mag: /^마력 : \+(\d+)$/,
-    crit: /^크리티컬 데미지 : \+(\d+)%/, boss: /^보스 몬스터 공격 시 데미지 : \+(\d+)%/, ied: /^몬스터 방어율 무시 : \+(\d+)%/, dmg: /^데미지 : \+(\d+)%/,
-    cd: /재사용 대기시간 : -(\d+)초/, 'hp%': /^최대 HP : \+(\d+)%$/, meso: /^메소 획득량 : \+(\d+)%/, drop: /^아이템 드롭률 : \+(\d+)%/ }[k];
+  const one = { 'all%': /^올스탯\s*:?\s*\+(\d+)%$/, 'atk%': /^공격력\s*:?\s*\+(\d+)%$/, 'mag%': /^마력\s*:?\s*\+(\d+)%$/, atk: /^공격력\s*:?\s*\+(\d+)$/, mag: /^마력\s*:?\s*\+(\d+)$/,
+    crit: /^크리티컬 데미지\s*:?\s*\+(\d+)%/, boss: /^보스 몬스터 공격 시 데미지\s*:?\s*\+(\d+)%/, ied: /^몬스터 방어율 무시\s*:?\s*\+(\d+)%/, dmg: /^데미지\s*:?\s*\+(\d+)%/,
+    cd: /재사용 대기시간\s*:?\s*-(\d+)초/, 'hp%': /^최대 HP\s*:?\s*\+(\d+)%$/, meso: /^메소 획득량\s*:?\s*\+(\d+)%/, drop: /^아이템 드롭률\s*:?\s*\+(\d+)%/ }[k];
   if (one) return get(one);
-  if (k === 'main%') return Math.max(...mainsOf().map(m => get(new RegExp(`^${statLabel(m)} : \\+(\\d+)%$`)))) + (S.main === 'HP' ? 0 : get(/^올스탯 : \+(\d+)%$/));
-  if (k === 'lv') return Math.max(...mainsOf().map(m => get(new RegExp(`레벨 당 ${statLabel(m)} : \\+(\\d+)`))));
+  if (k === 'main%') return Math.max(...mainsOf().map(m => get(new RegExp(`^${statLabel(m)}\\s*:?\\s*\\+(\\d+)%$`)))) + (S.main === 'HP' ? 0 : get(/^올스탯\s*:?\s*\+(\d+)%$/));
+  if (k === 'lv') return Math.max(...mainsOf().map(m => get(new RegExp(`레벨 당 ${statLabel(m)}\\s*:?\\s*\\+(\\d+)`))));
   return 0;
 }
 function optVal(o, k) {
@@ -212,6 +212,12 @@ function daily() {
   return out.slice(-14);
 }
 
+// 칸이 좁아 이름이 잘리면 이름을 숨긴다 (칸 너비는 금액 비율 그대로)
+function fitRoad() {
+  for (const p of $('road').querySelectorAll('.mon p')) { const sm = p.querySelector('small'); sm.hidden = false; if (p.scrollWidth > p.clientWidth + 1) sm.hidden = true; }
+  for (const sp of $('road').querySelectorAll('.mon span')) { sp.style.visibility = ''; if (sp.scrollWidth > sp.clientWidth + 1) sp.style.visibility = 'hidden'; }
+}
+new ResizeObserver(() => fitRoad()).observe($('road'));
 function top() {
   const list = ordered(), left = list.filter(i => !i.done);
   const d = daysTo(SEASON.end);
@@ -237,6 +243,7 @@ function top() {
       return `<i class="${i.done ? 'done' : !priced(i) ? 'none' : ''}" style="flex-grow:${cost(i) || 1}" title="${esc(i.name)} ${priced(i) ? fmt(cost(i)) : '시세 미입력'}"><b style="width:${w}%"></b><span>${esc(i.name)}</span></i>`;
     }).join('')}</div></div>`;
   }).join('');
+  fitRoad();
   const sum = a => a.reduce((t, i) => t + cost(i), 0);
   const total = sum(list), got = sum(list.filter(i => i.done)), rest = total - got, none = left.filter(i => !priced(i)).length;
   $('road').setAttribute('aria-label', `전체 ${fmt(total)} 중 ${fmt(got)} 완료`);
@@ -289,7 +296,7 @@ function row(i) {
       <div class="price"><span class="calc">${fmt(L.meso)}</span><small>레벨로 자동 계산</small></div>
       <button class="edit" data-a="edit" aria-label="${esc(i.name)} 수정">수정</button></li>`;
   }
-  const eq = i.eq ? `<div class="eq">착용 중 ${i.eq.star}성${i.eq.grade ? `, ${esc(i.eq.grade)}` : ''}${i.eq.lines.length ? ` (${i.eq.lines.map(esc).join(', ')})` : ''}${i.eq.add ? `, 에디 ${esc(i.eq.add)}` : ''}</div>` : '';
+  const eq = i.eq ? `<div class="eq">착용 중${i.sf || i.eq.star ? ` ${i.eq.star}성` : ''}${i.eq.grade ? `, ${esc(i.eq.grade)}` : ''}${i.eq.lines.length ? ` (${i.eq.lines.map(esc).join(', ')})` : ''}${i.eq.add ? `, 에디 ${esc(i.eq.add)}` : ''}</div>` : '';
   return `<li class="it${i.done ? ' done' : ''}" data-id="${i.id}">
     <input type="checkbox" class="chk" data-a="done" aria-label="${esc(i.name)} 완료" ${i.done ? 'checked' : ''}>
     <div><h3>${esc(i.name)}${i.slot && i.slot !== i.name ? `<small>${esc(i.slot)}</small>` : ''}</h3>
