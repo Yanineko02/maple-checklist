@@ -42,6 +42,41 @@ function symLeft(sym) {
   return { meso: meso / 1e8, need };
 }
 
+// 목표 스펙
+const keyName = (list, k) => (list.find(x => x[0] === k) || [, k])[1];
+const specRows = a => (Array.isArray(a) ? a : []).slice(0, 6).filter(x => x && POT_KEYS.concat(OPT_KEYS).some(k => k[0] === x.k)).map(x => ({ k: x.k, v: num(x.v) }));
+const specEmpty = sp => !sp || (!sp.pg && !sp.ag && !sp.pot.length && !sp.add.length && !sp.opt.length);
+const mainsOf = () => S.main ? [S.main] : MAINS.slice(0, 4);
+const statLabel = m => m === 'HP' ? '최대 HP' : m;
+// 잠재 줄들("DEX : +12%")에서 항목 합계
+function lineSum(lines, k) {
+  const get = re => lines.reduce((t, L) => { const m = String(L).match(re); return t + (m ? +m[1] : 0); }, 0);
+  const one = { 'all%': /^올스탯 : \+(\d+)%$/, 'atk%': /^공격력 : \+(\d+)%$/, 'mag%': /^마력 : \+(\d+)%$/, atk: /^공격력 : \+(\d+)$/, mag: /^마력 : \+(\d+)$/,
+    crit: /^크리티컬 데미지 : \+(\d+)%/, boss: /^보스 몬스터 공격 시 데미지 : \+(\d+)%/, ied: /^몬스터 방어율 무시 : \+(\d+)%/, dmg: /^데미지 : \+(\d+)%/,
+    cd: /재사용 대기시간 : -(\d+)초/, 'hp%': /^최대 HP : \+(\d+)%$/, meso: /^메소 획득량 : \+(\d+)%/, drop: /^아이템 드롭률 : \+(\d+)%/ }[k];
+  if (one) return get(one);
+  if (k === 'main%') return Math.max(...mainsOf().map(m => get(new RegExp(`^${statLabel(m)} : \\+(\\d+)%$`)))) + (S.main === 'HP' ? 0 : get(/^올스탯 : \+(\d+)%$/));
+  if (k === 'lv') return Math.max(...mainsOf().map(m => get(new RegExp(`레벨 당 ${statLabel(m)} : \\+(\\d+)`))));
+  return 0;
+}
+function optVal(o, k) {
+  const n = x => +(o?.[x] ?? 0) || 0;
+  return { main: Math.max(...mainsOf().map(m => n(m === 'HP' ? 'max_hp' : m.toLowerCase()))), 'all%': n('all_stat'), atk: n('attack_power'), mag: n('magic_power'), boss: n('boss_damage'), dmg: n('damage'), hp: n('max_hp') }[k] ?? 0;
+}
+const fv = (f, v) => f.replace('{v}', v ?? 0);
+// 목표 스펙의 각 조건과 지금 장비 값. eq가 없으면 now는 null
+function specCheck(i) {
+  const sp = i.spec, eq = i.eq, out = [];
+  if (!sp) return out;
+  const rank = g => GRADES.indexOf(g);
+  if (sp.pg) out.push({ t: sp.pg, now: eq ? eq.grade || '없음' : null, ok: eq ? rank(eq.grade) >= rank(sp.pg) : null });
+  for (const x of sp.pot) { const v = eq ? lineSum(eq.lines, x.k) : null; out.push({ t: fv(SHORT[x.k], x.v), now: v == null ? null : fv(SHORT[x.k], v).replace(/^\S+( \S+)? /, ''), ok: eq ? v >= (x.v ?? 0) : null }); }
+  if (sp.ag) out.push({ t: `에디 ${sp.ag}`, now: eq ? eq.add || '없음' : null, ok: eq ? rank(eq.add) >= rank(sp.ag) : null });
+  for (const x of sp.add) { const v = eq ? lineSum(eq.alines || [], x.k) : null; out.push({ t: '에디 ' + fv(SHORT[x.k], x.v), now: v == null ? null : fv(SHORT[x.k], v).replace(/^\S+( \S+)? /, ''), ok: eq ? v >= (x.v ?? 0) : null }); }
+  for (const x of sp.opt) { const v = eq?.opt ? optVal(eq.opt, x.k) : null; out.push({ t: '추옵 ' + fv(OPT_SHORT[x.k], x.v), now: v == null ? null : fv(OPT_SHORT[x.k], v).replace(/^\S+( \S+)? /, ''), ok: eq?.opt ? v >= (x.v ?? 0) : null }); }
+  return out;
+}
+
 const fresh = () => clean(DEFAULTS);
 // 저장본, 붙여넣은 백업, 동기화된 데이터는 모두 이 함수를 거친다
 function clean(d) {
@@ -79,7 +114,7 @@ function clean(d) {
     const price = num(i.price);
     const o = {
       id, name: str(i.name || '이름 없음', 40), slot: str(i.slot, 20), phase: vp(i.phase),
-      lv: num(i.lv) ?? 0, sf: !!i.sf, tags: (Array.isArray(i.tags) ? i.tags : i.first ? ['first'] : []).filter(t => tseen.has(t)), star: star(i.star), pot: str(i.pot, 30),
+      lv: num(i.lv) ?? 0, sf: !!i.sf, tags: (Array.isArray(i.tags) ? i.tags : i.first ? ['first'] : []).filter(t => tseen.has(t)), star: star(i.star), pot: '',
       price, base: 'base' in i ? num(i.base) : price, memo: str(i.memo, 200), done: !!i.done,
       kind: i.kind === 'sym' ? 'sym' : 'gear', match: str(i.match, 40), cur: i.cur == null || i.cur === '' ? null : Math.min(30, Math.round(num(i.cur) ?? 0)),
       sfc: num(i.sfc),
@@ -88,7 +123,13 @@ function clean(d) {
     if (i.add) { o.add = str(i.add, 40); o.addDone = !!i.addDone; }
     if (i.alt && typeof i.alt === 'object') o.alt = { star: star(i.alt.star), price: num(i.alt.price), base: num(i.alt.base) };
     if (i.sfo && typeof i.sfo === 'object') o.sfo = { lv: num(i.sfo.lv) ?? 0, cur: num(i.sfo.cur) ?? 0, to: num(i.sfo.to) ?? 0, shine: !!i.sfo.shine, guard: !!i.sfo.guard, spare: num(i.sfo.spare) ?? 0 };
-    if (i.eq && typeof i.eq === 'object') o.eq = { star: num(i.eq.star) ?? 0, name: str(i.eq.name, 40), grade: str(i.eq.grade, 10), lines: (Array.isArray(i.eq.lines) ? i.eq.lines : []).slice(0, 3).map(x => str(x, 40)), add: str(i.eq.add, 10), at: str(i.eq.at, 16) };
+    const sp = i.spec && typeof i.spec === 'object' ? i.spec : null;
+    o.spec = { pg: GRADES.includes(sp?.pg) ? sp.pg : '', ag: GRADES.includes(sp?.ag) ? sp.ag : '', pot: specRows(sp?.pot), add: specRows(sp?.add), opt: specRows(sp?.opt) };
+    // 예전 "27%" 같은 잠재 메모는 주스탯 % 목표로 옮긴다
+    const old = String(i.pot ?? '').match(/(\d+)\s*%/);
+    if (!sp && old) o.spec.pot.push({ k: 'main%', v: +old[1] });
+    else if (!sp && i.pot) o.memo = (o.memo ? o.memo + ' ' : '') + '잠재 ' + str(i.pot, 30);
+    if (i.eq && typeof i.eq === 'object') o.eq = { star: num(i.eq.star) ?? 0, name: str(i.eq.name, 40), grade: str(i.eq.grade, 10), lines: (Array.isArray(i.eq.lines) ? i.eq.lines : []).slice(0, 3).map(x => str(x, 40)), add: str(i.eq.add, 10), alines: (Array.isArray(i.eq.alines) ? i.eq.alines : []).slice(0, 3).map(x => str(x, 40)), opt: i.eq.opt && typeof i.eq.opt === 'object' ? Object.fromEntries(['str', 'dex', 'int', 'luk', 'max_hp', 'attack_power', 'magic_power', 'boss_damage', 'damage', 'all_stat'].map(k => [k, String(num(i.eq.opt[k]) ?? 0)])) : null, at: str(i.eq.at, 16) };
     if (o.kind === 'sym') {
       const s = i.sym || {};
       o.sym = { lv: SYM.names.map((_, r) => Math.min(20, Math.max(1, Math.round(num(s.lv?.[r]) ?? 1)))), g: SYM.names.map((_, r) => Math.round(num(s.g?.[r]) ?? 0)) };
@@ -114,7 +155,7 @@ function clean(d) {
     spend: (Array.isArray(d.spend) ? d.spend : []).filter(s => s && isDate(s.d)).slice(-400).map(s => ({ d: s.d, a: sgn(s.a) })),
     inc: (Array.isArray(d.inc) ? d.inc : []).slice(0, 100).filter(x => x && typeof x === 'object').map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('n'), name: str(x.name, 40), amt: num(x.amt), phase: vp(x.phase), done: !!x.done })),
     events: (Array.isArray(d.events) ? d.events : []).slice(0, 100).filter(x => x && isDate(x.d)).map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('e'), d: x.d, t: str(x.t, 20), memo: str(x.memo, 60) })),
-    api: { name: str(d.api?.name, 20), at: str(d.api?.at, 16) },
+    api: { name: str(d.api?.name, 20), at: str(d.api?.at, 16) }, main: MAINS.includes(d.main) ? d.main : '',
   };
 }
 function star(v) { const n = num(v); return n ? Math.min(30, Math.round(n)) : null; }
@@ -212,6 +253,11 @@ function diffTag(i) {
 }
 const stars = (n, cls = '') => `<div class="stars ${cls}"><em>${n}성</em>${Array.from({ length: Math.ceil(n / 5) }, (_, g) => `<s aria-hidden="true">${'★'.repeat(Math.min(5, n - g * 5))}</s>`).join('')}</div>`;
 
+function specView(i) {
+  const c = specCheck(i);
+  if (!c.length) return '';
+  return `<div class="spec">${c.map(x => `<span class="${x.ok === true ? 'ok' : x.ok === false ? 'no' : ''}">${esc(x.t)}${x.ok === false ? ` <small>(지금 ${esc(x.now)})</small>` : ''}</span>`).join('')}</div>`;
+}
 function row(i) {
   if (i.kind === 'sym') {
     const L = symLeft(i.sym);
@@ -229,7 +275,7 @@ function row(i) {
   return `<li class="it${i.done ? ' done' : ''}" data-id="${i.id}">
     <input type="checkbox" class="chk" data-a="done" aria-label="${esc(i.name)} 완료" ${i.done ? 'checked' : ''}>
     <div><h3>${esc(i.name)}${i.slot && i.slot !== i.name ? `<small>${esc(i.slot)}</small>` : ''}</h3>
-      ${i.star ? stars(i.star) : i.sf ? '<div class="stars">목표 성 미정</div>' : ''}${i.pot ? `<div class="pot">잠재 ${esc(i.pot)}</div>` : ''}
+      ${i.star ? stars(i.star) : i.sf ? '<div class="stars">목표 성 미정</div>' : ''}${specView(i)}
       ${eq}${i.tags.length ? `<div class="chips">${i.tags.map(t => S.tags.find(x => x.id === t)).filter(Boolean).map(t => `<span>${esc(t.name)}</span>`).join('')}</div>` : ''}
       ${i.opts || i.add ? `<div class="opts">${(i.opts ?? []).map(o => `<button data-a="opt" data-v="${esc(o)}" aria-pressed="${i.opt === o}">${esc(o)}</button>`).join('')}${i.add ? `<button data-a="add" aria-pressed="${!!i.addDone}">${esc(i.add)}</button>` : ''}</div>` : ''}
       ${i.memo ? `<div class="memo">${esc(i.memo)}</div>` : ''}
@@ -282,6 +328,7 @@ function render() {
   $('start').innerHTML = S.items.length ? '' : `<h2>처음이면 이렇게 시작해</h2><ol><li>"기간 관리"에서 목표 기간을 정해. 지금은 ${S.phases.map(p => esc(p.name)).join(', ')}이 있어.</li><li>"아이템 추가"로 살 템, 시세, 목표 성을 넣어.</li><li>맨 위에 보유 메소를 적어. 매일 고치면 하루 수입이 계산돼.</li></ol>`;
   heads(); renderIncome(); renderInc(); renderEvents(); renderSf();
   if (document.activeElement !== $('api-name')) $('api-name').value = S.api.name;
+  $('api-main').value = S.main;
   $('apistat').textContent = S.api.at ? `마지막으로 불러온 때: ${S.api.at}` : $('apistat').textContent;
   if (fid && fa) [...document.querySelectorAll(`[data-id="${fid}"] [data-a="${fa}"]`)].find(e => e.dataset.v === fv)?.focus();
 }
@@ -324,6 +371,8 @@ $('phases').addEventListener('click', e => {
 
 // 아이템 추가·수정
 let editing;
+const gradeOpts = sel => ['', ...GRADES].map(g => `<option value="${g}" ${g === (sel || '') ? 'selected' : ''}>${g || '상관없음'}</option>`).join('');
+const srow = (keys, x = { k: keys[0][0], v: null }) => `<div class="srow"><select aria-label="옵션">${keys.map(([k, t]) => `<option value="${k}" ${k === x.k ? 'selected' : ''}>${t}</option>`).join('')}</select><input type="number" inputmode="numeric" min="0" step="any" placeholder="최소값" aria-label="최소값" value="${x.v ?? ''}"><button type="button" class="sx" aria-label="이 줄 삭제">삭제</button></div>`;
 function edit(i, kind = 'gear') {
   editing = i?.id ?? null;
   const v = i ?? (kind === 'sym' ? { kind: 'sym', name: '아케인심볼 20레벨', slot: '심볼', phase: S.phases[0].id, memo: '', sym: { lv: [1, 1, 1, 1, 1, 1], g: [0, 0, 0, 0, 0, 0] } }
@@ -340,7 +389,10 @@ function edit(i, kind = 'gear') {
     <div class="two"><label>시기<select id="f-phase">${S.phases.map(p => `<option value="${p.id}" ${p.id === v.phase ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${v.kind === 'sym' ? '' : f('f-price', '시세(억)', v.price, nums)}</div>
     ${symFields}
     ${v.kind === 'sym' ? '' : `<div class="two">${f('f-star', '목표 성', v.star, 'type="number" inputmode="numeric" min="0" max="30"')}${f('f-lv', '착용 레벨', v.lv || '', 'type="number" inputmode="numeric" min="0" max="300"')}</div>
-    ${f('f-pot', '목표 잠재', v.pot, 'maxlength="30" list="pot-hints" placeholder="예: 주스탯 27%"')}<datalist id="pot-hints">${POT_HINTS.map(p => `<option value="${p}">`).join('')}</datalist>
+    <fieldset class="specf"><legend>목표 잠재·추가 옵션</legend>
+      <div class="two"><label>잠재 등급<select id="f-pg">${gradeOpts(v.spec?.pg)}</select></label><label>에디셔널 등급<select id="f-ag">${gradeOpts(v.spec?.ag)}</select></label></div>
+      ${[['pot', '잠재능력 (합산)', POT_KEYS], ['add', '에디셔널 잠재능력 (합산)', POT_KEYS], ['opt', '추가 옵션', OPT_KEYS]].map(([g, h, keys]) => `<div class="sgrp" data-g="${g}"><div class="sh"><span>${h}</span><button type="button" class="plus" data-add="${g}" aria-label="${h} 줄 추가">+</button></div>${(v.spec?.[g] || []).map(x => srow(keys, x)).join('')}</div>`).join('')}
+    </fieldset>
     ${f('f-match', '게임 속 아이템 이름 (넥슨 API로 찾을 때)', v.match, 'maxlength="40" placeholder="예: 커맨더 포스 이어링"')}`}
     ${f('f-memo', '메모', v.memo, 'maxlength="200"')}
     ${v.kind === 'sym' ? '' : `<fieldset><legend>체크 항목</legend><div id="f-tags"><label class="ck"><input id="f-sf" type="checkbox" ${v.sf ? 'checked' : ''}>스타포스 순서에 넣기</label>
@@ -350,6 +402,11 @@ function edit(i, kind = 'gear') {
     <div class="row end">${i ? '<button type="button" id="f-del" class="del">삭제</button>' : ''}<button type="button" id="f-x">취소</button><button class="main" value="ok">저장</button></div>`;
   $('f-x').onclick = () => $('dlg').close();
   if (!i) $('f-kind').onchange = e => edit(null, e.target.value);
+  $('form').querySelectorAll('.sgrp').forEach(g => g.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.add) { if (g.querySelectorAll('.srow').length >= 6) return; g.insertAdjacentHTML('beforeend', srow(b.dataset.add === 'opt' ? OPT_KEYS : POT_KEYS)); g.querySelector('.srow:last-child select').focus(); }
+    if (b.classList.contains('sx')) { b.closest('.srow').remove(); g.querySelector('.plus').focus(); }
+  }));
   if ($('f-pick')) {
     const fill = () => {
       const list = CATALOG.filter(c => c.slot === $('f-slot').value);
@@ -396,6 +453,10 @@ function move(id, dir) {
   const a = S.items.indexOf(it), b = S.items.indexOf(to);
   [S.items[a], S.items[b]] = [to, it]; commit();
 }
+function readSpec() {
+  const rows = g => [...$('form').querySelectorAll(`.sgrp[data-g=${g}] .srow`)].map(rw => ({ k: rw.querySelector('select').value, v: num(rw.querySelector('input').value) })).filter(x => x.v != null);
+  return { pg: $('f-pg')?.value || '', ag: $('f-ag')?.value || '', pot: rows('pot'), add: rows('add'), opt: rows('opt') };
+}
 $('form').addEventListener('submit', () => {
   const old = editing && find(editing), val = id => $(id)?.value ?? '';
   if (old ? old.kind === 'sym' : val('f-kind') === 'sym') {
@@ -407,7 +468,7 @@ $('form').addEventListener('submit', () => {
     return commit();
   }
   const price = num(val('f-price'));
-  const n = { name: val('f-name').trim() || '이름 없음', slot: val('f-slot').trim(), phase: validPhase(val('f-phase')), price, star: star(val('f-star')), lv: num(val('f-lv')) ?? 0, pot: val('f-pot').trim(), memo: val('f-memo').trim(), match: val('f-match').trim(), sf: $('f-sf').checked, tags: [...$('form').querySelectorAll('[data-tag]:checked')].map(c => c.dataset.tag).filter(t => S.tags.some(x => x.id === t)) };
+  const n = { name: val('f-name').trim() || '이름 없음', slot: val('f-slot').trim(), phase: validPhase(val('f-phase')), price, star: star(val('f-star')), lv: num(val('f-lv')) ?? 0, spec: readSpec(), memo: val('f-memo').trim(), match: val('f-match').trim(), sf: $('f-sf').checked, tags: [...$('form').querySelectorAll('[data-tag]:checked')].map(c => c.dataset.tag).filter(t => S.tags.some(x => x.id === t)) };
   if (old) { Object.assign(old, n); if (old.base == null) old.base = price; }
   else S.items.push({ id: uid('u'), base: price, done: false, kind: 'gear', cur: null, sfc: null, ...n });
   commit();
@@ -601,6 +662,8 @@ $('evlist').addEventListener('click', e => {
 
 // 넥슨 오픈 API
 try { $('api-key').value = localStorage.getItem(KEYAPI) || ''; } catch {}
+$('api-main').innerHTML = `<option value="">자동 (가장 높은 스탯)</option>` + MAINS.map(m => `<option>${m}</option>`).join('');
+$('api-main').onchange = e => { S.main = MAINS.includes(e.target.value) ? e.target.value : ''; commit(); };
 const API = 'https://open.api.nexon.com/maplestory/v1/';
 async function nx(path, key) {
   let res;
@@ -633,9 +696,10 @@ $('apiform').addEventListener('submit', async e => {
       const m = i.match.startsWith('slot:') ? gear.filter(g => g.item_equipment_slot === i.match.slice(5)) : gear.filter(g => String(g.item_name ?? '').includes(i.match));
       if (!m.length) { delete i.eq; continue; }
       const g = m.sort((a, b) => (+b.starforce || 0) - (+a.starforce || 0))[0], s = +g.starforce || 0;
-      i.eq = { star: s, name: str(g.item_name, 40), grade: str(g.potential_option_grade, 10), lines: [g.potential_option_1, g.potential_option_2, g.potential_option_3].filter(Boolean).map(x => str(x, 40)), add: str(g.additional_potential_option_grade, 10), at };
+      i.eq = { star: s, name: str(g.item_name, 40), grade: str(g.potential_option_grade, 10), lines: [g.potential_option_1, g.potential_option_2, g.potential_option_3].filter(Boolean).map(x => str(x, 40)), add: str(g.additional_potential_option_grade, 10), alines: [g.additional_potential_option_1, g.additional_potential_option_2, g.additional_potential_option_3].filter(Boolean).map(x => str(x, 40)), opt: g.item_add_option && typeof g.item_add_option === 'object' ? Object.fromEntries(['str', 'dex', 'int', 'luk', 'max_hp', 'attack_power', 'magic_power', 'boss_damage', 'damage', 'all_stat'].map(k => [k, String(+g.item_add_option[k] || 0)])) : null, at };
       i.cur = s; found.push(i.name);
-      const ok = i.star ? s >= i.star : !i.sf && !i.opts;
+      const spOk = specCheck(i).every(x => x.ok !== false), hasSpec = !specEmpty(i.spec);
+      const ok = spOk && (i.star ? s >= i.star : hasSpec || (!i.sf && !i.opts));
       if (ok && !i.done) { i.done = true; done.push(i.name); }
     }
     const syms = Array.isArray(sym?.symbol) ? sym.symbol : [];

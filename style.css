@@ -109,6 +109,13 @@ html{scroll-padding-top:72px}
 .syms{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:var(--soft)}
 .syms b{color:var(--ink)}.syms .max b{color:var(--leg)}
 .eq{font-size:13px;color:var(--soft)}
+.spec{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:14px;font-weight:600;color:var(--leg)}
+.spec span.ok::before{content:"✓ "}.spec span.no{color:var(--red)}.spec small{font-weight:500}
+.specf{display:grid;gap:10px}
+.sgrp .sh{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;margin-bottom:4px}
+.plus{min-height:36px;width:44px;padding:0;font-size:20px;line-height:1}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) 6.5em auto;gap:6px;margin-bottom:6px}
+.srow .sx{min-height:44px;padding:0 10px;font-size:14px}
 .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.chips span{font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--line)}
 #f-tags{display:grid;gap:2px}.newtag{margin-top:8px}.newtag input{flex:1 1 160px;width:auto}
 h3.sub{margin:40px 0 0;font-size:20px}
