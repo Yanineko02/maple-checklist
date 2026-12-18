@@ -20,16 +20,16 @@ header{background:var(--sun);padding-block:20px 28px}
 .meso{font-weight:600}
 .meso span{display:flex;align-items:center;gap:8px;font-size:22px}
 .meso input{width:170px;font-size:26px;font-weight:700;text-align:right}
-#road{display:flex;gap:8px}
-.mon{flex:1 1 0;min-width:52px;border-radius:10px;overflow:hidden}
-.mon p{background:var(--c);color:var(--bg);font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:5px 10px}
+#road{display:flex;flex-wrap:wrap;gap:10px}
+.mon{flex:1 1 0;min-width:fit-content;border-radius:10px;overflow:hidden}
+.mon p{background:var(--c);color:var(--bg);font-size:18px;font-weight:700;white-space:nowrap;padding:5px 10px}
 .mon small{font-size:14px;font-weight:500;margin-left:6px}
-.mon>div{display:flex;gap:2px;margin-top:2px}
-.mon i{flex:1 1 0;min-width:3px;height:60px;position:relative;overflow:hidden;font-style:normal;background:color-mix(in srgb,var(--c) 30%,var(--mix))}
+.mon>div{display:flex;flex-wrap:wrap;gap:2px;margin-top:2px}
+.mon i{flex:1 1 0;min-width:max-content;height:60px;position:relative;overflow:hidden;font-style:normal;background:color-mix(in srgb,var(--c) 30%,var(--mix))}
 .mon b{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--c) 62%,var(--mix));transition:width .4s}
 .mon .none{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 30%,var(--mix)) 0 6px,color-mix(in srgb,var(--c) 14%,var(--mix)) 6px 12px)}
 .mon .done{background:var(--c)}
-.mon span{position:relative;display:block;line-height:60px;padding-inline:2px;text-align:center;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.mon span{position:relative;height:100%;padding-inline:7px;display:grid;place-items:center;font-size:13px;font-weight:700;white-space:nowrap}
 .mon .done span{color:var(--bg)}
 #roadkey{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;margin-top:10px}
 #roadkey span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;background:color-mix(in srgb,var(--ink) var(--p),var(--mix));margin-right:6px;vertical-align:-1px}
@@ -179,7 +179,7 @@ button:disabled{opacity:.4;cursor:default}
 .price span{justify-content:start}
 .edit{grid-column:3;grid-row:1;align-self:start}
 #sf{grid-template-columns:1fr}
-#road{gap:4px}.mon i{height:44px}.mon span{line-height:44px;font-size:12px;padding-inline:2px}.mon p{font-size:15px;padding:4px 6px;text-overflow:clip}.mon{min-width:40px}.mon p{font-size:15px;padding:4px 7px;line-height:1.3}
+#road{gap:6px}.mon i{height:44px}.mon p{font-size:15px;padding:4px 7px;line-height:1.3}
 .res{grid-template-columns:1fr 1fr}.price .calc{justify-content:start}.bx{grid-template-columns:5.5em minmax(0,1fr) 4.5em}
 .now{margin-block:24px 20px}.meso,.meso span{width:100%}.meso input{flex:1;width:auto}
 }

@@ -212,19 +212,6 @@ function daily() {
   return out.slice(-14);
 }
 
-// 칸이 좁으면 글자를 줄이고, 그래도 안 들어가면 앞 두 글자, 한 글자, 그다음 숨김 (칸 너비는 금액 비율 그대로)
-function fitRoad() {
-  for (const p of $('road').querySelectorAll('.mon p')) { const sm = p.querySelector('small'); sm.hidden = false; if (p.scrollWidth > p.clientWidth + 1) sm.hidden = true; }
-  const over = sp => sp.scrollWidth > sp.clientWidth + 1;
-  for (const sp of $('road').querySelectorAll('.mon span')) {
-    sp.textContent = sp.dataset.n ??= sp.textContent; sp.style.fontSize = ''; sp.style.visibility = '';
-    if (over(sp)) sp.style.fontSize = '11px';
-    if (over(sp)) sp.textContent = [...sp.dataset.n].slice(0, 2).join('');
-    if (over(sp)) sp.textContent = [...sp.dataset.n][0];
-    if (over(sp)) sp.style.visibility = 'hidden';
-  }
-}
-new ResizeObserver(() => fitRoad()).observe($('road'));
 function top() {
   const list = ordered(), left = list.filter(i => !i.done);
   const d = daysTo(SEASON.end);
@@ -250,7 +237,6 @@ function top() {
       return `<i class="${i.done ? 'done' : !priced(i) ? 'none' : ''}" style="flex-grow:${cost(i) || 1}" title="${esc(i.name)} ${priced(i) ? fmt(cost(i)) : '시세 미입력'}"><b style="width:${w}%"></b><span>${esc(i.name)}</span></i>`;
     }).join('')}</div></div>`;
   }).join('');
-  fitRoad();
   const sum = a => a.reduce((t, i) => t + cost(i), 0);
   const total = sum(list), got = sum(list.filter(i => i.done)), rest = total - got, none = left.filter(i => !priced(i)).length;
   $('road').setAttribute('aria-label', `전체 ${fmt(total)} 중 ${fmt(got)} 완료`);
