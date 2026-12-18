@@ -21,10 +21,15 @@ const validPhase = p => S.phases.some(x => x.id === p) ? p : S.phases[0].id;
 const short = p => p.name.replace(/\s*목표$/, '') || p.name;
 const ymOf = d => d.slice(0, 7);
 const nextYm = ym => { let [y, m] = ym.split('-').map(Number); if (++m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; };
-// "2027-01" → 1월 목표, 마감 1월 31일
-function monthPhase(ym, color) {
-  const [y, m] = ym.split('-').map(Number);
-  return { id: 'm' + ym.replace('-', ''), name: `${m}월 목표`, end: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10), color };
+const isYm = v => /^\d{4}-\d\d$/.test(v);
+const monthEnd = ym => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+const addYm = (ym, n) => { const [y, m] = ym.split('-').map(Number), t = y * 12 + m - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`; };
+const monthLabel = (a, b) => { const m1 = +a.slice(5), m2 = +b.slice(5); return a === b ? `${m1}월 목표` : `${m1}~${m2}월 목표`; };
+const AUTO = /^\d{1,2}(~\d{1,2})?월 목표$/;
+// "2027-02"~"2027-03" → 2~3월 목표, 마감 3월 31일
+function monthPhase(from, to, color) {
+  if (to < from) [from, to] = [to, from];
+  return { id: 'm' + from.replace('-', '') + (to === from ? '' : '_' + to.replace('-', '')), name: monthLabel(from, to), end: monthEnd(to), color, from, to };
 }
 
 // 아케인심볼: 20레벨까지 남은 메소(억)와 심볼 개수
@@ -42,14 +47,22 @@ const fresh = () => clean(DEFAULTS);
 function clean(d) {
   if (!d || !Array.isArray(d.items)) throw new Error('형식');
   const v = d.v | 0, seen = new Set(), pseen = new Set();
-  let phases = (Array.isArray(d.phases) ? d.phases : []).slice(0, 24).filter(p => p && typeof p === 'object').map((p, n) => {
+  const src = Array.isArray(d.phases) && d.phases.length ? d.phases : v && v < 3 ? LEGACY_PHASES : [];
+  let phases = src.slice(0, 24).filter(p => p && typeof p === 'object').map((p, n) => {
     let id = String(p.id ?? '').replace(/[^\w-]/g, '') || 'p' + n;
     while (pseen.has(id)) id += 'x';
     pseen.add(id);
-    return { id, name: str(p.name, 30) || '이름 없는 기간', end: isDate(p.end) ? p.end : null, color: Math.min(7, Math.max(0, Math.round(num(p.color) ?? n % 8))) };
+    const o = { id, name: str(p.name, 30) || '이름 없는 기간', end: isDate(p.end) ? p.end : null, color: Math.min(7, Math.max(0, Math.round(num(p.color) ?? n % 8))) };
+    if (isYm(p.from) && isYm(p.to)) { o.from = p.from; o.to = p.to; }
+    else if (o.end && AUTO.test(o.name)) {
+      // 예전 기간은 이름과 마감일로 월을 추정 ("2~3월 목표", 3/17 → 2027-02~2027-03)
+      const [m1, m2 = m1] = o.name.match(/\d+/g).map(Number);
+      o.to = ymOf(o.end); o.from = addYm(o.to, -((m2 - m1 + 12) % 12));
+    }
+    return o;
   });
   // v3 이전 저장본은 예전 고정 기간, 새로 온 사람은 이번 달·다음 달
-  if (!phases.length) phases = v && v < 3 ? clone(LEGACY_PHASES) : [monthPhase(ymOf(today()), 0), monthPhase(nextYm(ymOf(today())), 1)];
+  if (!phases.length) phases = [monthPhase(ymOf(today()), ymOf(today()), 0), monthPhase(nextYm(ymOf(today())), nextYm(ymOf(today())), 1)];
   const vp = p => phases.some(x => x.id === p) ? p : phases[0].id;
   const items = d.items.slice(0, 200).filter(i => i && typeof i === 'object').map((i, n) => {
     let id = String(i.id ?? '').replace(/[^\w-]/g, '') || 'i' + n;
@@ -356,15 +369,18 @@ $('add').onclick = () => edit();
 
 // 기간 관리
 function phRender() {
-  const last = [...S.phases].reverse().find(p => p.end), ym = last ? nextYm(ymOf(last.end)) : ymOf(today());
+  const last = [...S.phases].reverse().find(p => p.to || p.end), ym = last ? nextYm(last.to || ymOf(last.end)) : ymOf(today());
   $('phform').innerHTML = `<h2>기간 관리</h2>
     <p class="note">목표를 묶는 기간이야. 위에 있는 기간부터 메소를 채워서 계산해. 마감일을 비우면 "하루 필요 메소"는 안 나와.</p>
     <ul class="phl">${S.phases.map((p, k) => `<li data-id="${p.id}"><span class="sw" style="--c:var(--p${p.color})"></span>
       <label class="grow">이름<input data-a="phname" maxlength="30" value="${esc(p.name)}"></label>
+      <label>월<span class="mm"><input type="month" data-a="phfrom" aria-label="${esc(p.name)} 시작 월" placeholder="2027-01" value="${p.from || ''}"><span>~</span><input type="month" data-a="phto" aria-label="${esc(p.name)} 끝 월" placeholder="2027-01" value="${p.to || ''}"></span></label>
       <label>마감<input type="date" data-a="phend" value="${p.end || ''}"></label>
       <label>색<select data-a="phcolor">${COLORS.map((c, ci) => `<option value="${ci}" ${ci === p.color ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
       <span class="row"><button type="button" data-a="phup" ${k ? '' : 'disabled'} aria-label="${esc(p.name)} 위로">위로</button><button type="button" data-a="phdown" ${k < S.phases.length - 1 ? '' : 'disabled'} aria-label="${esc(p.name)} 아래로">아래로</button><button type="button" class="del" data-a="phdel" ${S.phases.length > 1 ? '' : 'disabled'}>삭제</button></span></li>`).join('')}</ul>
-    <div class="row add"><label>월로 추가<input type="month" id="ph-m" value="${ym}"></label><button type="button" id="ph-addm">월 추가</button><button type="button" id="ph-add">이름 직접 정해서 추가</button></div>
+    <h3>새 기간</h3>
+    <div class="row add"><label>시작 월<input type="month" id="ph-m" placeholder="2027-01" value="${ym}"></label><label>끝 월 (한 달이면 비워)<input type="month" id="ph-m2" placeholder="2027-02"></label><button type="button" id="ph-addm" class="main">월로 추가</button></div>
+    <div class="row add"><button type="button" id="ph-add">월 없이 이름만 정해서 추가</button></div>
     <p id="ph-err" class="err" role="alert"></p>
     <div class="row end"><button class="main" value="ok">완료</button></div>`;
 }
@@ -375,6 +391,16 @@ $('phform').addEventListener('change', e => {
   if (!p) return;
   if (a === 'phname') p.name = e.target.value.trim().slice(0, 30) || p.name;
   if (a === 'phend') p.end = isDate(e.target.value) ? e.target.value : null;
+  if (a === 'phfrom' || a === 'phto') {
+    const v = e.target.value;
+    if (!isYm(v)) { if (!v) { delete p.from; delete p.to; } commit(); phRender(); return; }
+    let from = a === 'phfrom' ? v : p.from || v, to = a === 'phto' ? v : p.to || v;
+    if (to < from) [from, to] = a === 'phfrom' ? [from, from] : [to, to];
+    const auto = AUTO.test(p.name) || !p.name;
+    Object.assign(p, { from, to, end: monthEnd(to) });
+    if (auto) p.name = monthLabel(from, to);
+    commit(); phRender(); $('phform').querySelector(`[data-id="${p.id}"] [data-a=${a}]`)?.focus(); return;
+  }
   if (a === 'phcolor') { p.color = +e.target.value; e.target.closest('li').querySelector('.sw').style.setProperty('--c', `var(--p${p.color})`); }
   commit();
 });
@@ -382,9 +408,9 @@ $('phform').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   $('ph-err').textContent = '';
   if (b.id === 'ph-addm') {
-    const ym = $('ph-m').value;
-    if (!/^\d{4}-\d\d$/.test(ym)) return;
-    const p = monthPhase(ym, freeColor());
+    const ym = $('ph-m').value, ym2 = $('ph-m2').value || ym;
+    if (!isYm(ym) || !isYm(ym2)) { $('ph-err').textContent = '월을 2027-01처럼 골라줘.'; return; }
+    const p = monthPhase(ym, ym2, freeColor());
     if (S.phases.some(x => x.id === p.id)) { $('ph-err').textContent = `${p.name}은 이미 있어.`; return; }
     const at = S.phases.findIndex(x => x.end && x.end > p.end);
     S.phases.splice(at < 0 ? S.phases.length : at, 0, p);
