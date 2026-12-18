@@ -29,7 +29,7 @@ header{background:var(--sun);padding-block:20px 28px}
 .mon b{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--c) 62%,var(--mix));transition:width .4s}
 .mon .none{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 30%,var(--mix)) 0 6px,color-mix(in srgb,var(--c) 14%,var(--mix)) 6px 12px)}
 .mon .done{background:var(--c)}
-.mon span{position:relative;display:block;line-height:60px;padding-inline:4px;text-align:center;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.mon span{position:relative;display:block;line-height:60px;padding-inline:2px;text-align:center;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:clip}
 .mon .done span{color:var(--bg)}
 #roadkey{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;margin-top:10px}
 #roadkey span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;background:color-mix(in srgb,var(--ink) var(--p),var(--mix));margin-right:6px;vertical-align:-1px}

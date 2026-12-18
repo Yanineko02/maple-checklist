@@ -212,10 +212,17 @@ function daily() {
   return out.slice(-14);
 }
 
-// 칸이 좁아 이름이 잘리면 이름을 숨긴다 (칸 너비는 금액 비율 그대로)
+// 칸이 좁으면 글자를 줄이고, 그래도 안 들어가면 앞 두 글자, 한 글자, 그다음 숨김 (칸 너비는 금액 비율 그대로)
 function fitRoad() {
   for (const p of $('road').querySelectorAll('.mon p')) { const sm = p.querySelector('small'); sm.hidden = false; if (p.scrollWidth > p.clientWidth + 1) sm.hidden = true; }
-  for (const sp of $('road').querySelectorAll('.mon span')) { sp.style.visibility = ''; if (sp.scrollWidth > sp.clientWidth + 1) sp.style.visibility = 'hidden'; }
+  const over = sp => sp.scrollWidth > sp.clientWidth + 1;
+  for (const sp of $('road').querySelectorAll('.mon span')) {
+    sp.textContent = sp.dataset.n ??= sp.textContent; sp.style.fontSize = ''; sp.style.visibility = '';
+    if (over(sp)) sp.style.fontSize = '11px';
+    if (over(sp)) sp.textContent = [...sp.dataset.n].slice(0, 2).join('');
+    if (over(sp)) sp.textContent = [...sp.dataset.n][0];
+    if (over(sp)) sp.style.visibility = 'hidden';
+  }
 }
 new ResizeObserver(() => fitRoad()).observe($('road'));
 function top() {
