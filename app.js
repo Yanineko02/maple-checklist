@@ -64,15 +64,33 @@ function optVal(o, k) {
   return { main: Math.max(...mainsOf().map(m => n(m === 'HP' ? 'max_hp' : m.toLowerCase()))), 'all%': n('all_stat'), atk: n('attack_power'), mag: n('magic_power'), boss: n('boss_damage'), dmg: n('damage'), hp: n('max_hp') }[k] ?? 0;
 }
 const fv = (f, v) => f.replace('{v}', v ?? 0);
+// "각각": 조건 하나에 잠재 한 줄씩 맞춘다 (큰 조건부터, 겨우 넘는 줄을 먼저 씀)
+function matchEach(lines, rows) {
+  const used = new Set(), res = [];
+  rows.map((x, ix) => ix).sort((a, b) => (rows[b].v ?? 0) - (rows[a].v ?? 0)).forEach(ix => {
+    const x = rows[ix]; let best = -1, bv = 0;
+    lines.forEach((L, li) => { if (used.has(li)) return; const v = lineSum([L], x.k); if (v >= (x.v ?? 0) && v > 0 && (best < 0 || v < bv)) { best = li; bv = v; } });
+    if (best >= 0) { used.add(best); res[ix] = { ok: true, now: bv }; }
+    else res[ix] = { ok: false, now: Math.max(0, ...lines.map((L, li) => used.has(li) ? 0 : lineSum([L], x.k))) };
+  });
+  return res;
+}
+const nowTxt = (f, v) => fv(f, v).replace(/^\S+( \S+)? /, '');
+function potCheck(out, rows, lines, mode, pre) {
+  if (mode === 'each') {
+    const m = lines ? matchEach(lines, rows) : [];
+    rows.forEach((x, ix) => out.push({ t: pre + fv(SHORT[x.k], x.v) + ' 한 줄', now: lines ? nowTxt(SHORT[x.k], m[ix].now) : null, ok: lines ? m[ix].ok : null }));
+  } else rows.forEach(x => { const v = lines ? lineSum(lines, x.k) : null; out.push({ t: pre + fv(SHORT[x.k], x.v), now: v == null ? null : nowTxt(SHORT[x.k], v), ok: lines ? v >= (x.v ?? 0) : null }); });
+}
 // 목표 스펙의 각 조건과 지금 장비 값. eq가 없으면 now는 null
 function specCheck(i) {
   const sp = i.spec, eq = i.eq, out = [];
   if (!sp) return out;
   const rank = g => GRADES.indexOf(g);
   if (sp.pg) out.push({ t: sp.pg, now: eq ? eq.grade || '없음' : null, ok: eq ? rank(eq.grade) >= rank(sp.pg) : null });
-  for (const x of sp.pot) { const v = eq ? lineSum(eq.lines, x.k) : null; out.push({ t: fv(SHORT[x.k], x.v), now: v == null ? null : fv(SHORT[x.k], v).replace(/^\S+( \S+)? /, ''), ok: eq ? v >= (x.v ?? 0) : null }); }
+  potCheck(out, sp.pot, eq ? eq.lines : null, sp.pm, '');
   if (sp.ag) out.push({ t: `에디 ${sp.ag}`, now: eq ? eq.add || '없음' : null, ok: eq ? rank(eq.add) >= rank(sp.ag) : null });
-  for (const x of sp.add) { const v = eq ? lineSum(eq.alines || [], x.k) : null; out.push({ t: '에디 ' + fv(SHORT[x.k], x.v), now: v == null ? null : fv(SHORT[x.k], v).replace(/^\S+( \S+)? /, ''), ok: eq ? v >= (x.v ?? 0) : null }); }
+  potCheck(out, sp.add, eq ? eq.alines || [] : null, sp.am, '에디 ');
   for (const x of sp.opt) { const v = eq?.opt ? optVal(eq.opt, x.k) : null; out.push({ t: '추옵 ' + fv(OPT_SHORT[x.k], x.v), now: v == null ? null : fv(OPT_SHORT[x.k], v).replace(/^\S+( \S+)? /, ''), ok: eq?.opt ? v >= (x.v ?? 0) : null }); }
   return out;
 }
@@ -124,7 +142,7 @@ function clean(d) {
     if (i.alt && typeof i.alt === 'object') o.alt = { star: star(i.alt.star), price: num(i.alt.price), base: num(i.alt.base) };
     if (i.sfo && typeof i.sfo === 'object') o.sfo = { lv: num(i.sfo.lv) ?? 0, cur: num(i.sfo.cur) ?? 0, to: num(i.sfo.to) ?? 0, shine: !!i.sfo.shine, guard: !!i.sfo.guard, spare: num(i.sfo.spare) ?? 0 };
     const sp = i.spec && typeof i.spec === 'object' ? i.spec : null;
-    o.spec = { pg: GRADES.includes(sp?.pg) ? sp.pg : '', ag: GRADES.includes(sp?.ag) ? sp.ag : '', pot: specRows(sp?.pot), add: specRows(sp?.add), opt: specRows(sp?.opt) };
+    o.spec = { pg: GRADES.includes(sp?.pg) ? sp.pg : '', ag: GRADES.includes(sp?.ag) ? sp.ag : '', pm: sp?.pm === 'each' ? 'each' : 'sum', am: sp?.am === 'each' ? 'each' : 'sum', pot: specRows(sp?.pot), add: specRows(sp?.add), opt: specRows(sp?.opt) };
     // 예전 "27%" 같은 잠재 메모는 주스탯 % 목표로 옮긴다
     const old = String(i.pot ?? '').match(/(\d+)\s*%/);
     if (!sp && old) o.spec.pot.push({ k: 'main%', v: +old[1] });
@@ -371,6 +389,7 @@ $('phases').addEventListener('click', e => {
 
 // 아이템 추가·수정
 let editing;
+const tagRow = (t, on) => `<div class="tagrow" data-tid="${t.id}"><label class="ck"><input type="checkbox" data-tag="${t.id}" ${on ? 'checked' : ''}>${esc(t.name)}</label><button type="button" class="tx" aria-label="${esc(t.name)} 항목 삭제">삭제</button></div>`;
 const gradeOpts = sel => ['', ...GRADES].map(g => `<option value="${g}" ${g === (sel || '') ? 'selected' : ''}>${g || '상관없음'}</option>`).join('');
 const srow = (keys, x = { k: keys[0][0], v: null }) => `<div class="srow"><select aria-label="옵션">${keys.map(([k, t]) => `<option value="${k}" ${k === x.k ? 'selected' : ''}>${t}</option>`).join('')}</select><input type="number" inputmode="numeric" min="0" step="any" placeholder="최소값" aria-label="최소값" value="${x.v ?? ''}"><button type="button" class="sx" aria-label="이 줄 삭제">삭제</button></div>`;
 function edit(i, kind = 'gear') {
@@ -391,17 +410,18 @@ function edit(i, kind = 'gear') {
     ${v.kind === 'sym' ? '' : `<div class="two">${f('f-star', '목표 성', v.star, 'type="number" inputmode="numeric" min="0" max="30"')}${f('f-lv', '착용 레벨', v.lv || '', 'type="number" inputmode="numeric" min="0" max="300"')}</div>
     <fieldset class="specf"><legend>목표 잠재·추가 옵션</legend>
       <div class="two"><label>잠재 등급<select id="f-pg">${gradeOpts(v.spec?.pg)}</select></label><label>에디셔널 등급<select id="f-ag">${gradeOpts(v.spec?.ag)}</select></label></div>
-      ${[['pot', '잠재능력 (합산)', POT_KEYS], ['add', '에디셔널 잠재능력 (합산)', POT_KEYS], ['opt', '추가 옵션', OPT_KEYS]].map(([g, h, keys]) => `<div class="sgrp" data-g="${g}"><div class="sh"><span>${h}</span><button type="button" class="plus" data-add="${g}" aria-label="${h} 줄 추가">+</button></div>${(v.spec?.[g] || []).map(x => srow(keys, x)).join('')}</div>`).join('')}
+      ${[['pot', '잠재능력', POT_KEYS, 'pm'], ['add', '에디셔널 잠재능력', POT_KEYS, 'am'], ['opt', '추가 옵션', OPT_KEYS]].map(([g, h, keys, mk]) => `<div class="sgrp" data-g="${g}"><div class="sh"><span>${h}</span>${mk ? `<label class="tog"><input type="checkbox" class="sum" ${v.spec?.[mk] === 'each' ? '' : 'checked'}><span>${v.spec?.[mk] === 'each' ? '각각' : '합산'}</span></label>` : ''}<button type="button" class="plus" data-add="${g}" aria-label="${h} 줄 추가">+</button></div>${(v.spec?.[g] || []).map(x => srow(keys, x)).join('')}</div>`).join('')}
     </fieldset>
     ${f('f-match', '게임 속 아이템 이름 (넥슨 API로 찾을 때)', v.match, 'maxlength="40" placeholder="예: 커맨더 포스 이어링"')}`}
     ${f('f-memo', '메모', v.memo, 'maxlength="200"')}
-    ${v.kind === 'sym' ? '' : `<fieldset><legend>체크 항목</legend><div id="f-tags"><label class="ck"><input id="f-sf" type="checkbox" ${v.sf ? 'checked' : ''}>스타포스 순서에 넣기</label>
-    ${S.tags.map(t => `<label class="ck"><input type="checkbox" data-tag="${t.id}" ${(v.tags || []).includes(t.id) ? 'checked' : ''}>${esc(t.name)}</label>`).join('')}</div>
+    ${v.kind === 'sym' ? '' : `<label class="ck"><input id="f-sf" type="checkbox" ${v.sf ? 'checked' : ''}>스타포스 순서에 넣기 (강화 비용 계산, 스타포스 탭)</label>
+    <fieldset><legend>체크 항목</legend><div id="f-tags">${S.tags.map(t => tagRow(t, (v.tags || []).includes(t.id))).join('') || '<p class="note none">아직 없어. 아래에서 만들어.</p>'}</div>
     <div class="row newtag"><input id="f-newtag" maxlength="20" placeholder="새 항목, 예: 두 번째 샤타" aria-label="새 체크 항목 이름"><button type="button" id="f-addtag">항목 추가</button></div></fieldset>`}
     ${i ? '<div class="row"><button type="button" id="f-up">순서 위로</button><button type="button" id="f-down">순서 아래로</button></div>' : ''}
     <div class="row end">${i ? '<button type="button" id="f-del" class="del">삭제</button>' : ''}<button type="button" id="f-x">취소</button><button class="main" value="ok">저장</button></div>`;
   $('f-x').onclick = () => $('dlg').close();
   if (!i) $('f-kind').onchange = e => edit(null, e.target.value);
+  $('form').querySelectorAll('.sum').forEach(c => c.onchange = () => { c.nextElementSibling.textContent = c.checked ? '합산' : '각각'; });
   $('form').querySelectorAll('.sgrp').forEach(g => g.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.add) { if (g.querySelectorAll('.srow').length >= 6) return; g.insertAdjacentHTML('beforeend', srow(b.dataset.add === 'opt' ? OPT_KEYS : POT_KEYS)); g.querySelector('.srow:last-child select').focus(); }
@@ -423,7 +443,8 @@ function edit(i, kind = 'gear') {
       if ($('f-lv')) $('f-lv').value = c.lv || '';
       if ($('f-match')) $('f-match').value = c.match;
       if ($('f-sf')) $('f-sf').checked = c.sf;
-      $('f-set').textContent = [c.set && `${c.set} 세트`, c.lv && `착용 레벨 ${c.lv}`, c.sf ? '스타포스 가능' : '스타포스 없음'].filter(Boolean).join(', ');
+      $('f-set').textContent = [c.set && `${c.set} 세트`, c.lv && `착용 레벨 ${c.lv}`, c.sf ? `최대 ${c.max}성` : '스타포스 강화 불가'].filter(Boolean).join(', ');
+      if ($('f-star')) $('f-star').max = c.max || 30;
     };
   }
   if ($('f-addtag')) {
@@ -431,13 +452,28 @@ function edit(i, kind = 'gear') {
       const name = $('f-newtag').value.trim().slice(0, 20);
       if (!name) return $('f-newtag').focus();
       const t = { id: uid('t'), name };
-      S.tags.push(t); save();
-      const l = document.createElement('label'); l.className = 'ck';
-      const c = document.createElement('input'); c.type = 'checkbox'; c.dataset.tag = t.id; c.checked = true;
-      l.append(c, name); $('f-tags').append(l);
+      S.tags.push(t); save(); render();
+      $('f-tags').querySelector('.none')?.remove();
+      $('f-tags').insertAdjacentHTML('beforeend', tagRow(t, true));
       $('f-newtag').value = ''; $('f-newtag').focus();
     };
     $('f-addtag').onclick = add;
+    // 창 안에서 항목 삭제·되돌리기 (모든 아이템에서 빠진다)
+    $('f-tags').addEventListener('click', e => {
+      const row = e.target.closest('.tagrow'); if (!row) return;
+      const id = row.dataset.tid;
+      if (e.target.closest('.tx')) {
+        const k = S.tags.findIndex(x => x.id === id); if (k < 0) return;
+        row._undo = { t: S.tags[k], k, on: row.querySelector('input').checked, items: S.items.filter(i => i.tags.includes(id)).map(i => i.id) };
+        S.tags.splice(k, 1); S.items.forEach(i => { i.tags = i.tags.filter(x => x !== id); }); save(); render();
+        row.innerHTML = `<span class="memo">"${esc(row._undo.t.name)}" 삭제함. 다른 아이템에서도 빠졌어.</span><button type="button" class="tu">되돌리기</button>`;
+        row.querySelector('.tu').focus();
+      } else if (e.target.closest('.tu') && row._undo) {
+        const u = row._undo;
+        S.tags.splice(Math.min(u.k, S.tags.length), 0, u.t); S.items.forEach(i => { if (u.items.includes(i.id)) i.tags.push(u.t.id); }); save(); render();
+        row.outerHTML = tagRow(u.t, u.on);
+      }
+    });
     $('f-newtag').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   }
   if (i) {
@@ -455,7 +491,8 @@ function move(id, dir) {
 }
 function readSpec() {
   const rows = g => [...$('form').querySelectorAll(`.sgrp[data-g=${g}] .srow`)].map(rw => ({ k: rw.querySelector('select').value, v: num(rw.querySelector('input').value) })).filter(x => x.v != null);
-  return { pg: $('f-pg')?.value || '', ag: $('f-ag')?.value || '', pot: rows('pot'), add: rows('add'), opt: rows('opt') };
+  const mode = g => $('form').querySelector(`.sgrp[data-g=${g}] .sum`)?.checked === false ? 'each' : 'sum';
+  return { pg: $('f-pg')?.value || '', ag: $('f-ag')?.value || '', pm: mode('pot'), am: mode('add'), pot: rows('pot'), add: rows('add'), opt: rows('opt') };
 }
 $('form').addEventListener('submit', () => {
   const old = editing && find(editing), val = id => $(id)?.value ?? '';

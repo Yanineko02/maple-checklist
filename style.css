@@ -113,6 +113,13 @@ html{scroll-padding-top:72px}
 .spec span.ok::before{content:"✓ "}.spec span.no{color:var(--red)}.spec small{font-weight:500}
 .specf{display:grid;gap:10px}
 .sgrp .sh{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;margin-bottom:4px}
+.sgrp .sh{gap:8px}.sgrp .sh>span{flex:1}
+.tog{display:flex!important;align-items:center;gap:6px;cursor:pointer;font-size:13px}
+.tog input{appearance:none;width:40px;height:24px;min-height:0;padding:0;border-radius:99px;background:var(--line);border:0;position:relative;cursor:pointer;margin:0}
+.tog input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--field);transition:left .15s}
+.tog input:checked{background:var(--leg)}.tog input:checked::after{left:19px}
+.tagrow{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px}
+.tagrow .tx,.tagrow .tu{min-height:32px;padding:0 10px;font-size:13px}.tagrow .tx{color:var(--red)}
 .plus{min-height:36px;width:44px;padding:0;font-size:20px;line-height:1}
 .srow{display:grid;grid-template-columns:minmax(0,1fr) 6.5em auto;gap:6px;margin-bottom:6px}
 .srow .sx{min-height:44px;padding:0 10px;font-size:14px}
