@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>챌섭 스펙업 체크리스트</title>
+<meta name="claude:search" content="메이플스토리 챌린저스 월드 시즌 5 스펙업 체크리스트. 장비 구매 순서를 월별로 체크하고, 보유 메소 기록으로 하루 수입과 예상 달성일을 계산한다. 아케인심볼 강화 비용, 스타포스 기대 비용 계산, 강화 이벤트 일정, 들어올 메소, 넥슨 오픈 API 불러오기가 있다. 노란 상단에 월별 색 로드맵 막대가 있다.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23f2a900' stroke='%233a2413' d='m12 2 3 7 7 .6-5.3 4.7 1.6 7.2L12 17.7 5.7 21.5l1.6-7.2L2 9.6 9 9z'/></svg>">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <h1>챌섭 스펙업 체크리스트</h1>
+      <p><span id="season"></span><span id="nextev"></span></p>
+    </div>
+    <div class="now">
+      <p id="next" aria-live="polite"></p>
+      <label class="meso">보유 메소
+        <span><input id="meso" type="number" inputmode="decimal" min="0" step="any" placeholder="0">억</span>
+      </label>
+    </div>
+    <div id="road" role="img"></div>
+    <div id="roadkey"></div>
+    <p id="sum"></p>
+  </div>
+</header>
+
+<nav class="wrap scroll" aria-label="섹션">
+  <a href="#roadmap">로드맵</a><a href="#income">메소 기록</a><a href="#incoming">들어올 메소</a><a href="#events">강화 일정</a><a href="#sforder">스타포스</a><a href="#api">넥슨 API</a><a href="#backup">백업·동기화</a>
+</nav>
+
+<main class="wrap">
+  <div class="bar" id="roadmap">
+    <p id="pricedate"></p>
+    <button id="rebase">지금 시세로 기준 갱신</button>
+    <button id="add" class="main">아이템 추가</button>
+  </div>
+  <p class="note">하루 필요 메소는 보유 메소와 들어올 메소를 빼고, 앞 시기 목표까지 합쳐서 그 시기 말일까지 나눈 값이야. 메소 기록이 쌓이면 지금 속도로 언제 끝나는지도 보여줘.</p>
+  <div id="phases"></div>
+
+  <section id="income">
+    <h2>메소 기록</h2>
+    <p class="note">보유 메소를 고치면 그날 기록이 자동으로 남아. 체크하면서 "메소에서 빼기"로 뺀 돈은 지출로 따로 쳐서 수입 계산에서 빠져.</p>
+    <div id="rate"></div>
+    <div id="bars"></div>
+    <form id="logform" class="row">
+      <label>날짜<input id="lg-d" type="date" required></label>
+      <label>그날 보유 메소(억)<input id="lg-m" type="number" inputmode="decimal" min="0" step="any" required></label>
+      <button class="main">기록 추가</button>
+    </form>
+    <ul id="loglist"></ul>
+  </section>
+
+  <section id="incoming">
+    <h2>들어올 메소</h2>
+    <p class="note">팔 템이나 받을 돈. 받기 전에도 그 시기 필요 메소 계산에서 미리 빼줘.</p>
+    <ul id="inclist"></ul>
+    <button id="incadd">들어올 메소 추가</button>
+  </section>
+
+  <section id="events">
+    <h2>강화 이벤트 일정</h2>
+    <p class="note">공지 뜨면 날짜를 넣어둬. 가장 가까운 일정이 맨 위에 떠.</p>
+    <ul id="evlist"></ul>
+    <form id="evform" class="row">
+      <label>날짜<input id="ev-d" type="date" required></label>
+      <label>종류<select id="ev-t"></select></label>
+      <label class="grow">메모<input id="ev-m" maxlength="60"></label>
+      <button class="main">일정 추가</button>
+    </form>
+  </section>
+
+  <section id="sforder">
+    <h2>샤타 스타포스 순서</h2>
+    <p class="note">첫 샤타에 강화할 것 먼저, 그다음 160제 이하, 마지막이 나머지. 장비 행의 "강화 비용"에서 기대 비용을 계산할 수 있어.</p>
+    <div id="sf"></div>
+  </section>
+
+  <section id="api">
+    <h2>넥슨 API 불러오기</h2>
+    <p class="note">캐릭터의 장착 장비와 아케인심볼을 불러와서 현재 성수, 잠재, 심볼 레벨을 채우고, 목표 성수 이상으로 장착한 아이템은 완료로 체크해. API 키는 <a href="https://openapi.nexon.com/" target="_blank" rel="noopener">NEXON Open API</a>에서 받고, 이 브라우저에만 저장돼(백업·동기화에 안 들어가).</p>
+    <form id="apiform" class="row">
+      <label class="grow">API 키<input id="api-key" type="password" autocomplete="off" spellcheck="false" required></label>
+      <label>캐릭터 이름<input id="api-name" maxlength="20" autocomplete="off" required></label>
+      <button class="main" id="api-go">불러오기</button>
+    </form>
+    <p id="apistat" role="status"></p>
+  </section>
+
+  <section id="backup" class="data">
+    <h2>백업·동기화</h2>
+    <p id="syncstat" class="note"></p>
+    <div class="row">
+      <button id="copy">백업 복사</button>
+      <button id="paste">백업 붙여넣기</button>
+      <button id="reset">처음 상태로</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="form"></form></dialog>
+<dialog id="sdlg"><form method="dialog" id="sform"></form></dialog>
+<dialog id="pdlg"><form method="dialog">
+  <h2>백업 붙여넣기</h2>
+  <label>복사해 둔 내용<textarea id="ptext" rows="7"></textarea></label>
+  <p id="perr" role="alert"></p>
+  <div class="row end"><button value="x">취소</button><button id="pok" class="main" value="ok">불러오기</button></div>
+</form></dialog>
+<div id="toast" role="status"></div>
+<script src="data.js"></script>
+<script src="sf.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

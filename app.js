@@ -1,0 +1,544 @@
+{
+const KEY = 'maple-challengers-checklist', KEYAPI = 'maple-nx-key';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const num = v => { const n = parseFloat(v); return v === '' || v == null || !isFinite(n) || n < 0 ? null : n; };
+const sgn = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const str = (v, n) => String(v ?? '').slice(0, n);
+const r1 = n => Math.round(n * 10) / 10;
+const fmt = n => r1(n).toLocaleString('ko-KR') + '억';
+const clone = o => JSON.parse(JSON.stringify(o));
+const isDate = d => /^\d{4}-\d\d-\d\d$/.test(d);
+// 한국 시간 기준
+const kst = () => new Date(Date.now() + 9 * 36e5).toISOString();
+const today = () => kst().slice(0, 10);
+const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+const daysTo = d => gap(today(), d);
+const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+const phaseIx = id => PHASES.findIndex(p => p.id === id);
+const validPhase = p => PHASES.some(x => x.id === p) ? p : PHASES[0].id;
+
+// 아케인심볼: 20레벨까지 남은 메소(억)와 심볼 개수
+function symLeft(sym) {
+  let meso = 0, need = 0;
+  sym.lv.forEach((lv, r) => {
+    for (let l = lv; l < 20; l++) { meso += SYM.cost[l - 1][r] * 1000; need += SYM.need[l - 1]; }
+    if (lv < 20) need -= Math.min(sym.g[r], SYM.need[lv - 1]);
+  });
+  return { meso: meso / 1e8, need };
+}
+
+const fresh = () => clean(DEFAULTS);
+// 저장본, 붙여넣은 백업, 동기화된 데이터는 모두 이 함수를 거친다
+function clean(d) {
+  if (!d || !Array.isArray(d.items)) throw new Error('형식');
+  const v = d.v | 0, seen = new Set();
+  const items = d.items.slice(0, 200).filter(i => i && typeof i === 'object').map((i, n) => {
+    let id = String(i.id ?? '').replace(/[^\w-]/g, '') || 'i' + n;
+    while (seen.has(id)) id += 'x';
+    seen.add(id);
+    const price = num(i.price);
+    const o = {
+      id, name: str(i.name || '이름 없음', 40), slot: str(i.slot, 20), phase: validPhase(i.phase),
+      lv: num(i.lv) ?? 0, sf: !!i.sf, first: !!i.first, star: star(i.star), pot: str(i.pot, 30),
+      price, base: 'base' in i ? num(i.base) : price, memo: str(i.memo, 200), done: !!i.done,
+      kind: i.kind === 'sym' ? 'sym' : 'gear', match: str(i.match, 40), cur: i.cur == null || i.cur === '' ? null : Math.min(30, Math.round(num(i.cur) ?? 0)),
+      sfc: num(i.sfc),
+    };
+    if (Array.isArray(i.opts)) { o.opts = i.opts.slice(0, 8).map(x => str(x, 20)); o.opt = o.opts.includes(i.opt) ? i.opt : null; }
+    if (i.add) { o.add = str(i.add, 40); o.addDone = !!i.addDone; }
+    if (i.alt && typeof i.alt === 'object') o.alt = { star: star(i.alt.star), price: num(i.alt.price), base: num(i.alt.base) };
+    if (i.sfo && typeof i.sfo === 'object') o.sfo = { lv: num(i.sfo.lv) ?? 0, cur: num(i.sfo.cur) ?? 0, to: num(i.sfo.to) ?? 0, shine: !!i.sfo.shine, guard: !!i.sfo.guard, spare: num(i.sfo.spare) ?? 0 };
+    if (i.eq && typeof i.eq === 'object') o.eq = { star: num(i.eq.star) ?? 0, name: str(i.eq.name, 40), grade: str(i.eq.grade, 10), lines: (Array.isArray(i.eq.lines) ? i.eq.lines : []).slice(0, 3).map(x => str(x, 40)), add: str(i.eq.add, 10), at: str(i.eq.at, 16) };
+    if (o.kind === 'sym') {
+      const s = i.sym || {};
+      o.sym = { lv: SYM.names.map((_, r) => Math.min(20, Math.max(1, Math.round(num(s.lv?.[r]) ?? 1)))), g: SYM.names.map((_, r) => Math.round(num(s.g?.[r]) ?? 0)) };
+      o.price = o.base = Math.round(symLeft(o.sym).meso * 100) / 100;
+      o.sf = false;
+    }
+    return o;
+  });
+  // v1 → v2: 기본 아이템에 API 이름 채우고 아케인심볼 추가
+  if (v < 2) {
+    for (const it of items) { const def = DEFAULTS.items.find(x => x.id === it.id); if (def?.match && !it.match) it.match = def.match; }
+    if (!items.some(i => i.kind === 'sym')) {
+      const def = clean({ items: [DEFAULTS.items.find(x => x.kind === 'sym')], v: 2 }).items[0];
+      const last = items.map(i => i.phase).lastIndexOf(def.phase);
+      items.splice(last + 1, 0, def);
+    }
+  }
+  const byDate = new Map();
+  for (const l of Array.isArray(d.log) ? d.log : []) if (l && isDate(l.d) && num(l.m) != null) byDate.set(l.d, num(l.m));
+  return {
+    v: 2, t: num(d.t) ?? 0, meso: num(d.meso) ?? 0, priceDate: str(d.priceDate, 30), items,
+    log: [...byDate].sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-400).map(([d, m]) => ({ d, m })),
+    spend: (Array.isArray(d.spend) ? d.spend : []).filter(s => s && isDate(s.d)).slice(-400).map(s => ({ d: s.d, a: sgn(s.a) })),
+    inc: (Array.isArray(d.inc) ? d.inc : []).slice(0, 100).filter(x => x && typeof x === 'object').map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('n'), name: str(x.name, 40), amt: num(x.amt), phase: validPhase(x.phase), done: !!x.done })),
+    events: (Array.isArray(d.events) ? d.events : []).slice(0, 100).filter(x => x && isDate(x.d)).map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('e'), d: x.d, t: str(x.t, 20), memo: str(x.memo, 60) })),
+    api: { name: str(d.api?.name, 20), at: str(d.api?.at, 16) },
+  };
+}
+function star(v) { const n = num(v); return n ? Math.min(30, Math.round(n)) : null; }
+
+let S;
+try { S = clean(JSON.parse(localStorage.getItem(KEY))); } catch { S = fresh(); }
+const saveLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+const save = () => { S.t = Date.now(); saveLocal(); sync.push(); };
+const ordered = () => PHASES.flatMap(p => S.items.filter(i => i.phase === p.id));
+const find = id => S.items.find(i => i.id === id);
+const cost = i => (i.price ?? 0) + (i.sfc ?? 0);
+const priced = i => i.price != null || i.sfc != null;
+
+// 보유 메소를 바꾸면 그날 기록도 같이 바뀐다
+function setMeso(m) {
+  S.meso = Math.max(0, Math.round(m * 100) / 100);
+  const d = today(), l = S.log.find(x => x.d === d);
+  if (l) l.m = S.meso; else { S.log.push({ d, m: S.meso }); S.log.sort((a, b) => a.d < b.d ? -1 : 1); }
+}
+// 최근 14일 하루 평균 수입. 지출(구매)은 더하고, 들어온 메소(판매)는 뺀다
+function rate() {
+  const from = addDays(today(), -14), L = S.log.filter(l => l.d >= from);
+  if (L.length < 2) return null;
+  const a = L[0], b = L[L.length - 1], days = gap(a.d, b.d);
+  if (days < 1) return null;
+  const sp = S.spend.filter(s => s.d > a.d && s.d <= b.d).reduce((t, s) => t + s.a, 0);
+  return { r: (b.m - a.m + sp) / days, days };
+}
+function daily() {
+  const out = [];
+  for (let k = 1; k < S.log.length; k++) {
+    const a = S.log[k - 1], b = S.log[k], days = gap(a.d, b.d);
+    const sp = S.spend.filter(s => s.d > a.d && s.d <= b.d).reduce((t, s) => t + s.a, 0);
+    out.push({ d: b.d, v: (b.m - a.m + sp) / days, days });
+  }
+  return out.slice(-14);
+}
+
+function top() {
+  const list = ordered(), left = list.filter(i => !i.done);
+  const d = daysTo(SEASON.end);
+  $('season').textContent = SEASON.name + (d > 0 ? `, 종료까지 ${d}일` : ' 종료');
+  const ev = S.events.filter(e => daysTo(e.d) >= 0).sort((a, b) => a.d < b.d ? -1 : 1)[0];
+  $('nextev').textContent = ev ? `다음 ${ev.t} ${md(ev.d)} (${daysTo(ev.d) ? 'D-' + daysTo(ev.d) : '오늘'})` : '';
+
+  const n = left[0];
+  $('next').textContent = !list.length ? '아이템을 추가해서\n로드맵을 시작해.' : !n ? '로드맵 전부 완료!'
+    : !priced(n) ? `다음은 ${n.name}.\n시세부터 넣어줘.`
+    : S.meso >= cost(n) ? `${n.name}, 지금 ${n.kind === 'sym' ? '다 올릴' : '살'} 수 있어.\n${n.kind === 'sym' ? '올리고' : '사고'} 나면 ${fmt(S.meso - cost(n))} 남아.`
+    : `다음은 ${n.name}.\n${fmt(cost(n) - S.meso)} 더 모으면 돼.`;
+
+  // 보유 메소를 순서대로 부어서 어디까지 닿는지
+  let pool = S.meso;
+  $('road').innerHTML = PHASES.map(p => {
+    const its = list.filter(i => i.phase === p.id);
+    if (!its.length) return '';
+    const sum = its.reduce((t, i) => t + cost(i), 0);
+    return `<div class="mon" style="flex-grow:${sum || 1};--c:var(--${p.id})"><p>${p.short}<small>${sum ? fmt(sum) : '시세 미입력'}</small></p><div>${its.map(i => {
+      let w = 0;
+      if (!i.done && cost(i)) { const use = Math.min(pool, cost(i)); pool -= use; w = use / cost(i) * 100; }
+      return `<i class="${i.done ? 'done' : !priced(i) ? 'none' : ''}" style="flex-grow:${cost(i) || 1}" title="${esc(i.name)} ${priced(i) ? fmt(cost(i)) : '시세 미입력'}"><b style="width:${w}%"></b><span>${esc(i.name)}</span></i>`;
+    }).join('')}</div></div>`;
+  }).join('');
+  const sum = a => a.reduce((t, i) => t + cost(i), 0);
+  const total = sum(list), got = sum(list.filter(i => i.done)), rest = total - got, none = left.filter(i => !priced(i)).length;
+  $('road').setAttribute('aria-label', `전체 ${fmt(total)} 중 ${fmt(got)} 완료`);
+  $('roadkey').innerHTML = '<span class="k1">샀음</span><span class="k2">보유 메소로 닿는 데까지</span><span class="k3">남음</span>' + (none ? '<span class="k4">시세 미입력</span>' : '');
+  const rt = rate();
+  $('sum').textContent = `전체 ${fmt(total)}, 남은 금액 ${fmt(rest)}` + (none ? ` (시세 안 넣은 ${none}개 제외)` : '') + (rt ? `. 최근 ${rt.days}일 하루 평균 ${fmt(rt.r)} 벌었어.` : '');
+}
+
+// 시기별 남은 금액. 입력 중에는 행을 다시 그리지 않고 글자만 바꾼다 (다시 그리면 바로 이어진 클릭이 사라짐)
+function heads() {
+  let cum = -S.meso; // 앞 시기 목표까지 다 사는 데 더 필요한 메소
+  const rt = rate();
+  for (const p of PHASES) {
+    const its = S.items.filter(i => i.phase === p.id), left = its.filter(i => !i.done);
+    const rest = left.reduce((t, i) => t + cost(i), 0), d = p.end ? daysTo(p.end) + 1 : 0;
+    const inc = S.inc.filter(x => !x.done && x.phase === p.id).reduce((t, x) => t + (x.amt ?? 0), 0);
+    cum += rest - inc;
+    let t = !its.length ? '' : !left.length ? '완료' : !rest ? '시세 미입력'
+      : `${fmt(rest)} 남음` + (!p.end ? '' : d <= 0 ? ', 기한 지남' : cum <= 0 ? ', 보유 메소로 충분' : `, 맞추려면 하루 ${fmt(cum / d)}씩`);
+    if (rest && left.length && cum > 0 && rt) {
+      if (rt.r <= 0) t += ', 최근 수입이 없어';
+      else { const eta = addDays(today(), Math.ceil(cum / rt.r)); t += `, 지금 속도면 ${md(eta)}` + (p.end && eta > p.end ? ` (${gap(p.end, eta)}일 늦음)` : ''); }
+    }
+    const el = document.querySelector(`[data-head="${p.id}"]`);
+    if (el) el.textContent = t;
+  }
+}
+function diffTag(i) {
+  if (i.kind === 'sym') return '';
+  const d = i.price != null && i.base != null ? r1(i.price - i.base) : 0;
+  return d ? `<small class="${d > 0 ? 'up' : 'down'}">기준보다 ${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}</small>` : '';
+}
+const stars = (n, cls = '') => `<div class="stars ${cls}"><em>${n}성</em>${Array.from({ length: Math.ceil(n / 5) }, (_, g) => `<s aria-hidden="true">${'★'.repeat(Math.min(5, n - g * 5))}</s>`).join('')}</div>`;
+
+function row(i) {
+  if (i.kind === 'sym') {
+    const L = symLeft(i.sym);
+    return `<li class="it${i.done ? ' done' : ''}" data-id="${i.id}">
+      <input type="checkbox" class="chk" data-a="done" aria-label="${esc(i.name)} 완료" ${i.done ? 'checked' : ''}>
+      <div><h3>${esc(i.name)}<small>${esc(i.slot)}</small></h3>
+        <div class="syms">${SYM.short.map((s, r) => `<span class="${i.sym.lv[r] >= 20 ? 'max' : ''}">${s} <b>${i.sym.lv[r]}</b></span>`).join('')}</div>
+        <div class="memo">20레벨까지 심볼 ${L.need.toLocaleString('ko-KR')}개 더 필요</div>
+        ${i.memo ? `<div class="memo">${esc(i.memo)}</div>` : ''}
+      </div>
+      <div class="price"><span class="calc">${fmt(L.meso)}</span><small>레벨로 자동 계산</small></div>
+      <button class="edit" data-a="edit" aria-label="${esc(i.name)} 수정">수정</button></li>`;
+  }
+  const eq = i.eq ? `<div class="eq">착용 중 ${i.eq.star}성${i.eq.grade ? `, ${esc(i.eq.grade)}` : ''}${i.eq.lines.length ? ` (${i.eq.lines.map(esc).join(', ')})` : ''}${i.eq.add ? `, 에디 ${esc(i.eq.add)}` : ''}</div>` : '';
+  return `<li class="it${i.done ? ' done' : ''}" data-id="${i.id}">
+    <input type="checkbox" class="chk" data-a="done" aria-label="${esc(i.name)} 완료" ${i.done ? 'checked' : ''}>
+    <div><h3>${esc(i.name)}${i.slot && i.slot !== i.name ? `<small>${esc(i.slot)}</small>` : ''}</h3>
+      ${i.star ? stars(i.star) : i.sf ? '<div class="stars">목표 성 미정</div>' : ''}${i.pot ? `<div class="pot">잠재 ${esc(i.pot)}</div>` : ''}
+      ${eq}
+      ${i.opts || i.add ? `<div class="opts">${(i.opts ?? []).map(o => `<button data-a="opt" data-v="${esc(o)}" aria-pressed="${i.opt === o}">${esc(o)}</button>`).join('')}${i.add ? `<button data-a="add" aria-pressed="${!!i.addDone}">${esc(i.add)}</button>` : ''}</div>` : ''}
+      ${i.memo ? `<div class="memo">${esc(i.memo)}</div>` : ''}
+      <div class="acts">${i.alt && !i.done ? `<button class="swap" data-a="swap">${i.alt.star}성으로 ${i.alt.star < i.star ? '낮추기' : '되돌리기'}</button>` : ''}${i.sf && i.star && !i.done ? `<button class="swap" data-a="sfcalc">강화 비용${i.sfc != null ? ` +${fmt(i.sfc)}` : ''}</button>` : ''}</div>
+    </div>
+    <div class="price"><span><input type="number" inputmode="decimal" min="0" step="any" data-a="price" aria-label="${esc(i.name)} 시세(억)" placeholder="시세" value="${i.price ?? ''}">억</span><div class="diff">${diffTag(i)}</div>${i.sfc != null ? `<small>강화 +${fmt(i.sfc)} 포함 ${fmt(cost(i))}</small>` : ''}</div>
+    <button class="edit" data-a="edit" aria-label="${esc(i.name)} 수정">수정</button></li>`;
+}
+
+function renderIncome() {
+  const rt = rate(), dl = daily();
+  $('rate').innerHTML = rt ? `<p class="big">하루 평균 <b>${fmt(rt.r)}</b></p><p class="note">최근 ${rt.days}일 기록 기준</p>`
+    : '<p class="note">기록이 이틀 이상 쌓이면 하루 평균 수입이 나와. 매일 보유 메소만 고쳐줘.</p>';
+  const mx = Math.max(...dl.map(x => Math.abs(x.v)), 0.01);
+  $('bars').innerHTML = dl.length ? dl.map(x => `<div class="bx"><span>${md(x.d)}${x.days > 1 ? ` (${x.days}일)` : ''}</span><i><b class="${x.v < 0 ? 'neg' : ''}" style="width:${Math.abs(x.v) / mx * 100}%"></b></i><span>${x.v < 0 ? '−' : ''}${fmt(Math.abs(x.v))}</span></div>`).join('') : '';
+  $('loglist').innerHTML = [...S.log].reverse().slice(0, 30).map(l => {
+    const sp = S.spend.filter(s => s.d === l.d).reduce((t, s) => t + s.a, 0);
+    return `<li class="ln" data-d="${l.d}"><span>${l.d}</span><span>${fmt(l.m)}</span><span class="memo">${sp > 0 ? `지출 ${fmt(sp)}` : sp < 0 ? `들어온 메소 ${fmt(-sp)}` : ''}</span><button data-a="logdel" aria-label="${l.d} 기록 삭제">삭제</button></li>`;
+  }).join('');
+}
+function renderInc() {
+  $('inclist').innerHTML = S.inc.map(x => `<li class="ln inc${x.done ? ' done' : ''}" data-id="${x.id}">
+    <input type="checkbox" class="chk" data-a="incdone" aria-label="${esc(x.name)} 받음" ${x.done ? 'checked' : ''}>
+    <input data-a="incname" aria-label="이름" placeholder="예: 가엔링 팔기" maxlength="40" value="${esc(x.name)}">
+    <span class="amt"><input type="number" inputmode="decimal" min="0" step="any" data-a="incamt" aria-label="금액(억)" placeholder="금액" value="${x.amt ?? ''}">억</span>
+    <select data-a="incphase" aria-label="들어올 시기">${PHASES.map(p => `<option value="${p.id}" ${p.id === x.phase ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
+    <button data-a="incdel" aria-label="삭제">삭제</button></li>`).join('') || '<li class="empty">아직 없어.</li>';
+}
+function renderEvents() {
+  const t = today(), list = [...S.events].sort((a, b) => a.d < b.d ? -1 : 1), up = list.filter(e => e.d >= t), past = list.filter(e => e.d < t);
+  $('evlist').innerHTML = [...up, ...past.slice(-3)].map(e => {
+    const d = daysTo(e.d);
+    return `<li class="ln${d < 0 ? ' done' : ''}" data-id="${e.id}"><span class="dd">${d > 0 ? 'D-' + d : d === 0 ? '오늘' : '지남'}</span><span>${md(e.d)} <b>${esc(e.t)}</b>${e.memo ? ` <span class="memo">${esc(e.memo)}</span>` : ''}</span><button data-a="evdel" aria-label="일정 삭제">삭제</button></li>`;
+  }).join('') || '<li class="empty">등록된 일정이 없어. 샤타나 미라클 공지가 뜨면 넣어줘.</li>';
+}
+function renderSf() {
+  const sf = ordered().filter(i => i.sf);
+  $('sf').innerHTML = [['첫 샤타', sf.filter(i => i.first)], ['160제 이하', sf.filter(i => !i.first && i.lv <= 160)], ['나머지', sf.filter(i => !i.first && i.lv > 160)]]
+    .map(([h, a]) => `<div><h3>${h}</h3><ol>${a.map(i => `<li class="${i.done ? 'done' : ''}"><span>${esc(i.name)}</span><span>${i.eq ? i.eq.star + ' → ' : ''}${i.star ? i.star + '성' : '미정'}</span></li>`).join('') || '<li>없음</li>'}</ol></div>`).join('');
+}
+
+function render() {
+  const f = document.activeElement, fid = f?.closest?.('[data-id]')?.dataset.id, fa = f?.dataset?.a, fv = f?.dataset?.v;
+  top();
+  if (document.activeElement !== $('meso')) $('meso').value = S.meso || '';
+  $('pricedate').textContent = S.priceDate ? `시세 기준 ${S.priceDate}` : '';
+  $('phases').innerHTML = PHASES.map(p => `<section class="phase" style="--c:var(--${p.id})"><div><h2>${p.name}</h2><p data-head="${p.id}"></p></div><ul>${S.items.filter(i => i.phase === p.id).map(row).join('') || '<li class="empty">비어 있어. 아이템 추가로 채워.</li>'}</ul></section>`).join('');
+  heads(); renderIncome(); renderInc(); renderEvents(); renderSf();
+  if (document.activeElement !== $('api-name')) $('api-name').value = S.api.name;
+  $('apistat').textContent = S.api.at ? `마지막으로 불러온 때: ${S.api.at}` : $('apistat').textContent;
+  if (fid && fa) [...document.querySelectorAll(`[data-id="${fid}"] [data-a="${fa}"]`)].find(e => e.dataset.v === fv)?.focus();
+}
+const commit = () => { save(); render(); };
+const light = () => { save(); top(); heads(); renderIncome(); };
+
+let timer;
+function toast(msg, label, fn) {
+  clearTimeout(timer);
+  const t = $('toast'); t.textContent = '';
+  const s = document.createElement('span'); s.textContent = msg; t.append(s);
+  if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { t.textContent = ''; fn(); }; t.append(b); }
+  timer = setTimeout(() => { t.textContent = ''; }, 9000);
+}
+const undoable = (msg, fn) => { const old = clone(S); fn(); commit(); toast(msg, '되돌리기', () => { S = old; commit(); }); };
+
+$('meso').addEventListener('input', e => { setMeso(num(e.target.value) ?? 0); light(); });
+$('phases').addEventListener('change', e => {
+  const a = e.target.dataset.a, i = find(e.target.closest('.it')?.dataset.id);
+  if (!i) return;
+  if (a === 'price') { i.price = num(e.target.value); if (i.base == null) i.base = i.price; save(); top(); heads(); e.target.closest('.price').querySelector('.diff').innerHTML = diffTag(i); }
+  if (a === 'done') {
+    i.done = e.target.checked; commit();
+    const c = cost(i);
+    if (i.done && c && S.meso >= c) toast(`${i.name} 완료.`, `보유 메소에서 ${fmt(c)} 빼기`, () => { setMeso(S.meso - c); S.spend.push({ d: today(), a: c }); commit(); });
+    else $('toast').textContent = '';
+  }
+});
+$('phases').addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'), i = b && find(b.closest('.it').dataset.id);
+  if (!i) return;
+  const a = b.dataset.a;
+  if (a === 'opt') i.opt = i.opt === b.dataset.v ? null : b.dataset.v;
+  if (a === 'add') i.addDone = !i.addDone;
+  if (a === 'swap') { const { star, price, base } = i; Object.assign(i, i.alt); i.alt = { star, price, base }; }
+  if (a === 'edit') return edit(i);
+  if (a === 'sfcalc') return sfDialog(i);
+  commit();
+});
+
+// 아이템 추가·수정
+let editing;
+function edit(i) {
+  editing = i?.id ?? null;
+  const v = i ?? { name: '', slot: '', phase: PHASES[0].id, lv: 160, sf: true, star: 22, pot: '27%', price: null, memo: '', match: '' };
+  const f = (id, label, val, attr = '') => `<label>${label}<input id="${id}" ${attr} value="${esc(val ?? '')}"></label>`;
+  const nums = 'type="number" inputmode="decimal" min="0" step="any"';
+  const symFields = v.kind === 'sym' ? `<fieldset><legend>지역별 현재 레벨과 모은 심볼 (목표 20레벨)</legend><div class="symgrid">${SYM.names.map((n, r) => `<span>${n}</span>${f('f-sl' + r, '레벨', v.sym.lv[r], 'type="number" inputmode="numeric" min="1" max="20"')}${f('f-sg' + r, '모은 개수', v.sym.g[r] || '', nums)}`).join('')}</div></fieldset>` : '';
+  $('form').innerHTML = `<h2>${i ? '아이템 수정' : '아이템 추가'}</h2>
+    <div class="two">${f('f-name', '이름', v.name, 'maxlength="40" required')}${f('f-slot', '부위', v.slot, 'maxlength="20"')}</div>
+    <div class="two"><label>시기<select id="f-phase">${PHASES.map(p => `<option value="${p.id}" ${p.id === v.phase ? 'selected' : ''}>${p.name}</option>`).join('')}</select></label>${v.kind === 'sym' ? '' : f('f-price', '시세(억)', v.price, nums)}</div>
+    ${symFields}
+    ${v.kind === 'sym' ? '' : `<div class="two">${f('f-star', '목표 성', v.star, 'type="number" inputmode="numeric" min="0" max="30"')}${f('f-lv', '착용 레벨', v.lv || '', 'type="number" inputmode="numeric" min="0" max="300"')}</div>
+    ${f('f-pot', '잠재', v.pot, 'maxlength="30"')}
+    ${f('f-match', '게임 속 아이템 이름 (넥슨 API로 찾을 때)', v.match, 'maxlength="40" placeholder="예: 커맨더 포스 이어링"')}`}
+    ${f('f-memo', '메모', v.memo, 'maxlength="200"')}
+    ${v.kind === 'sym' ? '' : `<div><label class="ck"><input id="f-sf" type="checkbox" ${v.sf ? 'checked' : ''}>스타포스 순서에 넣기</label>
+    <label class="ck"><input id="f-first" type="checkbox" ${v.first ? 'checked' : ''}>첫 샤타에 강화</label></div>`}
+    ${i ? '<div class="row"><button type="button" id="f-up">순서 위로</button><button type="button" id="f-down">순서 아래로</button></div>' : ''}
+    <div class="row end">${i ? '<button type="button" id="f-del" class="del">삭제</button>' : ''}<button type="button" id="f-x">취소</button><button class="main" value="ok">저장</button></div>`;
+  $('f-x').onclick = () => $('dlg').close();
+  if (i) {
+    $('f-del').onclick = () => { $('dlg').close(); undoable(`${i.name} 삭제함.`, () => { S.items = S.items.filter(x => x.id !== i.id); }); };
+    $('f-up').onclick = () => move(i.id, -1); $('f-down').onclick = () => move(i.id, 1);
+  }
+  $('dlg').showModal();
+}
+function move(id, dir) {
+  const it = find(id), same = S.items.filter(x => x.phase === it.phase), to = same[same.indexOf(it) + dir];
+  if (!to) return;
+  const a = S.items.indexOf(it), b = S.items.indexOf(to);
+  [S.items[a], S.items[b]] = [to, it]; commit();
+}
+$('form').addEventListener('submit', () => {
+  const old = editing && find(editing), val = id => $(id)?.value ?? '';
+  if (old?.kind === 'sym') {
+    Object.assign(old, { name: val('f-name').trim() || old.name, slot: val('f-slot').trim(), phase: val('f-phase'), memo: val('f-memo').trim() });
+    old.sym = { lv: SYM.names.map((_, r) => Math.min(20, Math.max(1, Math.round(num(val('f-sl' + r)) ?? 1)))), g: SYM.names.map((_, r) => Math.round(num(val('f-sg' + r)) ?? 0)) };
+    old.price = old.base = Math.round(symLeft(old.sym).meso * 100) / 100;
+    return commit();
+  }
+  const price = num(val('f-price'));
+  const n = { name: val('f-name').trim() || '이름 없음', slot: val('f-slot').trim(), phase: val('f-phase'), price, star: star(val('f-star')), lv: num(val('f-lv')) ?? 0, pot: val('f-pot').trim(), memo: val('f-memo').trim(), match: val('f-match').trim(), sf: $('f-sf').checked, first: $('f-first').checked };
+  if (old) { Object.assign(old, n); if (old.base == null) old.base = price; }
+  else S.items.push({ id: uid('u'), base: price, done: false, kind: 'gear', cur: null, sfc: null, ...n });
+  commit();
+});
+$('add').onclick = () => edit();
+$('rebase').onclick = () => undoable('지금 시세를 기준으로 저장함.', () => { S.items.forEach(i => { i.base = i.price; }); S.priceDate = kst().slice(0, 16).replace('T', ' '); });
+$('reset').onclick = () => undoable('처음 상태로 돌림.', () => { S = fresh(); });
+
+// 스타포스 기대 비용
+let sfItem, sfLast;
+function sfDialog(i) {
+  sfItem = i; sfLast = null;
+  const o = i.sfo ?? { lv: i.lv || 200, cur: i.cur ?? i.eq?.star ?? 0, to: i.star, shine: true, guard: false, spare: 0 };
+  $('sform').innerHTML = `<h2>${esc(i.name)} 강화 비용</h2>
+    <div class="three"><label>착용 레벨<input id="s-lv" type="number" inputmode="numeric" min="0" max="300" value="${o.lv}"></label>
+    <label>현재 성<input id="s-cur" type="number" inputmode="numeric" min="0" max="24" value="${o.cur}"></label>
+    <label>목표 성<input id="s-to" type="number" inputmode="numeric" min="1" max="25" value="${o.to}"></label></div>
+    <label>스페어(노작) 가격(억)<input id="s-spare" type="number" inputmode="decimal" min="0" step="any" value="${o.spare || ''}" placeholder="0"></label>
+    <div><label class="ck"><input id="s-shine" type="checkbox" ${o.shine ? 'checked' : ''}>샤이닝 스타포스 (비용 30% 할인, 21성 이하 파괴 30% 감소)</label>
+    <label class="ck"><input id="s-guard" type="checkbox" ${o.guard ? 'checked' : ''}>15~17성 파괴 방지 (비용 +200%)</label></div>
+    <p class="note">파괴되면 스페어 1개로 12성 복구한다고 보고 2만 번 돌려본 결과야. 흔적 복구(파괴 직전 성으로 복구)와 할인 쿠폰, 5·10·15성 100% 이벤트는 안 넣었어.</p>
+    <div id="s-out" aria-live="polite"></div>
+    <div class="row end">${i.sfc != null ? '<button type="button" id="s-rm" class="del">목표 금액에서 빼기</button>' : ''}<button type="button" id="s-x">닫기</button><button type="button" id="s-run">계산</button><button class="main" id="s-ok" value="ok" disabled>목표 금액에 더하기</button></div>`;
+  $('s-x').onclick = () => $('sdlg').close();
+  $('s-run').onclick = sfRun;
+  if ($('s-rm')) $('s-rm').onclick = () => { $('sdlg').close(); i.sfc = null; commit(); };
+  $('sdlg').showModal();
+  sfRun();
+}
+function sfRun() {
+  const lv = num($('s-lv').value) ?? 0, cur = Math.round(num($('s-cur').value) ?? 0), to = Math.round(num($('s-to').value) ?? 0);
+  const out = $('s-out'), max = lv >= 138 ? 25 : lv >= 128 ? 20 : lv >= 118 ? 15 : lv >= 108 ? 10 : lv >= 95 ? 8 : 5;
+  if (!lv || to <= cur || to > max) { out.innerHTML = `<p class="err">${!lv ? '착용 레벨을 넣어줘.' : to > max ? `이 레벨은 ${max}성까지만 계산돼.` : '목표 성이 현재 성보다 높아야 해.'}</p>`; $('s-ok').disabled = true; return; }
+  const o = { lv, cur, to, shine: $('s-shine').checked, guard: $('s-guard').checked, spare: num($('s-spare').value) ?? 0 };
+  out.innerHTML = '<p class="note">계산 중…</p>';
+  setTimeout(() => {
+    const r = sfSim({ ...o, n: to > 22 ? 5000 : 20000 }), eok = x => x / 1e8, sp = r.des * o.spare;
+    sfLast = { o, v: r1(eok(r.avg) + sp) };
+    out.innerHTML = `<div class="res"><div><span>평균</span><b>${fmt(eok(r.avg))}</b></div><div><span>절반은 이 안에서 끝남</span><b>${fmt(eok(r.mid))}</b></div><div><span>운 나쁘면 (10명 중 1명)</span><b>${fmt(eok(r.p90))}</b></div><div><span>평균 파괴</span><b>${r1(r.des)}번</b></div><div><span>한 번도 안 터질 확률</span><b>${Math.round(r.clean * 100)}%</b></div><div><span>평균 시도</span><b>${Math.round(r.tries)}번</b></div></div>
+      <p>${o.spare ? `스페어 ${r1(r.des)}개 값 ${fmt(sp)} 포함해서 평균 <b>${fmt(sfLast.v)}</b>.` : '스페어 가격을 넣으면 파괴 비용까지 합쳐줘.'}</p>`;
+    $('s-ok').disabled = false;
+  }, 30);
+}
+$('sform').addEventListener('submit', () => { if (!sfLast) return; sfItem.sfc = sfLast.v; sfItem.sfo = sfLast.o; sfItem.cur = sfLast.o.cur; commit(); });
+
+// 메소 기록
+$('lg-d').value = today();
+$('logform').addEventListener('submit', e => {
+  e.preventDefault();
+  const d = $('lg-d').value, m = num($('lg-m').value);
+  if (!isDate(d) || m == null) return;
+  const l = S.log.find(x => x.d === d);
+  if (l) l.m = m; else { S.log.push({ d, m }); S.log.sort((a, b) => a.d < b.d ? -1 : 1); }
+  if (d === today()) S.meso = m;
+  $('lg-m').value = ''; commit();
+});
+$('loglist').addEventListener('click', e => {
+  const b = e.target.closest('[data-a=logdel]'); if (!b) return;
+  const d = b.closest('[data-d]').dataset.d;
+  undoable(`${d} 기록 삭제함.`, () => { S.log = S.log.filter(l => l.d !== d); S.spend = S.spend.filter(s => s.d !== d); });
+});
+
+// 들어올 메소
+$('incadd').onclick = () => { S.inc.push({ id: uid('n'), name: '', amt: null, phase: PHASES[0].id, done: false }); commit(); $('inclist').lastElementChild?.querySelector('[data-a=incname]')?.focus(); };
+$('inclist').addEventListener('input', e => {
+  const x = S.inc.find(n => n.id === e.target.closest('[data-id]')?.dataset.id), a = e.target.dataset.a;
+  if (!x) return;
+  if (a === 'incname') x.name = e.target.value.slice(0, 40);
+  if (a === 'incamt') x.amt = num(e.target.value);
+  if (a === 'incname' || a === 'incamt') { save(); top(); heads(); }
+});
+$('inclist').addEventListener('change', e => {
+  const x = S.inc.find(n => n.id === e.target.closest('[data-id]')?.dataset.id), a = e.target.dataset.a;
+  if (!x) return;
+  if (a === 'incphase') { x.phase = validPhase(e.target.value); commit(); }
+  if (a === 'incdone') {
+    x.done = e.target.checked; commit();
+    if (x.done && x.amt) toast(`${x.name || '들어올 메소'} 받음.`, `보유 메소에 ${fmt(x.amt)} 더하기`, () => { setMeso(S.meso + x.amt); S.spend.push({ d: today(), a: -x.amt }); commit(); });
+  }
+});
+$('inclist').addEventListener('click', e => {
+  const b = e.target.closest('[data-a=incdel]'); if (!b) return;
+  const id = b.closest('[data-id]').dataset.id;
+  undoable('삭제함.', () => { S.inc = S.inc.filter(n => n.id !== id); });
+});
+
+// 강화 이벤트
+$('ev-t').innerHTML = EVENT_TYPES.map(t => `<option>${t}</option>`).join('');
+$('ev-d').value = today();
+$('evform').addEventListener('submit', e => {
+  e.preventDefault();
+  if (!isDate($('ev-d').value)) return;
+  S.events.push({ id: uid('e'), d: $('ev-d').value, t: $('ev-t').value, memo: $('ev-m').value.trim().slice(0, 60) });
+  $('ev-m').value = ''; commit();
+});
+$('evlist').addEventListener('click', e => {
+  const b = e.target.closest('[data-a=evdel]'); if (!b) return;
+  const id = b.closest('[data-id]').dataset.id;
+  undoable('일정 삭제함.', () => { S.events = S.events.filter(x => x.id !== id); });
+});
+
+// 넥슨 오픈 API
+try { $('api-key').value = localStorage.getItem(KEYAPI) || ''; } catch {}
+const API = 'https://open.api.nexon.com/maplestory/v1/';
+async function nx(path, key) {
+  let res;
+  try { res = await fetch(API + path, { headers: { 'x-nxopen-api-key': key } }); }
+  catch { throw new Error('넥슨 서버에 연결하지 못했어. Claude 안에서 열었다면 외부 연결이 막혀 있어서 그래. 폴더의 index.html이나 GitHub Pages 주소로 열어서 해줘.'); }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const c = j?.error?.name || '';
+    throw new Error(c === 'OPENAPI00005' ? 'API 키가 틀렸어. 키를 다시 복사해 넣어줘.' : c === 'OPENAPI00007' ? '호출 한도를 넘었어. 잠시 뒤에 다시 해줘.' : c === 'OPENAPI00003' || c === 'OPENAPI00004' ? '캐릭터를 못 찾았어. 이름을 확인해줘.' : `넥슨 API 오류 (${res.status} ${esc(c)}).`);
+  }
+  return j;
+}
+$('apiform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const key = $('api-key').value.trim(), name = $('api-name').value.trim();
+  if (!key || !name) return;
+  try { localStorage.setItem(KEYAPI, key); } catch {}
+  const st = $('apistat'), go = $('api-go');
+  go.disabled = true; st.textContent = '불러오는 중…';
+  try {
+    const { ocid } = await nx('id?character_name=' + encodeURIComponent(name), key);
+    if (!ocid) throw new Error('캐릭터를 못 찾았어. 이름을 확인해줘.');
+    const q = 'ocid=' + encodeURIComponent(ocid);
+    const [eq, sym] = await Promise.all([nx('character/item-equipment?' + q, key), nx('character/symbol-equipment?' + q, key)]);
+    const old = clone(S), at = kst().slice(0, 16).replace('T', ' ');
+    const gear = Array.isArray(eq?.item_equipment) ? eq.item_equipment : [];
+    const found = [], done = [];
+    for (const i of S.items) {
+      if (i.kind !== 'gear' || !i.match) continue;
+      const m = i.match.startsWith('slot:') ? gear.filter(g => g.item_equipment_slot === i.match.slice(5)) : gear.filter(g => String(g.item_name ?? '').includes(i.match));
+      if (!m.length) { delete i.eq; continue; }
+      const g = m.sort((a, b) => (+b.starforce || 0) - (+a.starforce || 0))[0], s = +g.starforce || 0;
+      i.eq = { star: s, name: str(g.item_name, 40), grade: str(g.potential_option_grade, 10), lines: [g.potential_option_1, g.potential_option_2, g.potential_option_3].filter(Boolean).map(x => str(x, 40)), add: str(g.additional_potential_option_grade, 10), at };
+      i.cur = s; found.push(i.name);
+      const ok = i.star ? s >= i.star : !i.sf && !i.opts;
+      if (ok && !i.done) { i.done = true; done.push(i.name); }
+    }
+    const syms = Array.isArray(sym?.symbol) ? sym.symbol : [];
+    let symN = 0;
+    for (const it of S.items.filter(i => i.kind === 'sym')) {
+      SYM.names.forEach((n, r) => {
+        const s = syms.find(x => String(x.symbol_name ?? '').includes(n));
+        if (!s) return;
+        symN++;
+        it.sym.lv[r] = Math.min(20, Math.max(1, +s.symbol_level || 1));
+        it.sym.g[r] = Math.max(0, +s.symbol_growth_count || 0);
+      });
+      it.price = it.base = Math.round(symLeft(it.sym).meso * 100) / 100;
+      if (it.sym.lv.every(l => l >= 20) && !it.done) { it.done = true; done.push(it.name); }
+    }
+    S.api = { name, at };
+    commit();
+    st.textContent = `불러옴 (${at}). 장비 ${found.length}개, 아케인심볼 ${symN}개 확인.` + (done.length ? ` 완료 처리: ${done.join(', ')}.` : '');
+    if (done.length) toast(`${done.length}개 완료 처리함.`, '되돌리기', () => { S = old; commit(); });
+  } catch (err) {
+    st.textContent = err.message || '불러오지 못했어.';
+  } finally { go.disabled = false; }
+});
+
+// 백업
+$('copy').onclick = async () => {
+  const t = JSON.stringify(S);
+  try { await navigator.clipboard.writeText(t); toast('백업 복사함. 메모장 같은 데 붙여넣어 둬.'); }
+  catch { $('ptext').value = t; $('perr').textContent = '자동 복사가 막혔어. 위 내용을 직접 복사해.'; $('pdlg').showModal(); $('ptext').select(); }
+};
+$('paste').onclick = () => { $('ptext').value = ''; $('perr').textContent = ''; $('pdlg').showModal(); };
+$('pok').onclick = e => {
+  e.preventDefault();
+  try { const n = clean(JSON.parse($('ptext').value)); $('pdlg').close(); undoable('백업 불러옴.', () => { S = n; }); }
+  catch { $('perr').textContent = '백업 내용이 아니야. 복사한 전체를 그대로 붙여넣어.'; }
+};
+addEventListener('storage', e => { if (e.key === KEY && e.newValue) try { S = clean(JSON.parse(e.newValue)); render(); } catch {} });
+
+// 기기 동기화: Claude에서 열었을 때만. 내 계정 전용 문서에 저장하고, 더 최근 것이 이긴다
+var sync = { ready: false, ref: null, busy: false, again: false, push() {} };
+const syncStat = t => { $('syncstat').textContent = t; };
+syncStat('이 페이지에선 기기 간 자동 동기화가 안 돼. 다른 기기로 옮길 땐 백업 복사 후 붙여넣기 해줘. Claude에서 열면 같은 계정끼리 자동으로 맞춰져.');
+sync.push = () => {
+  if (!sync.ready) return;
+  clearTimeout(sync.tm);
+  sync.tm = setTimeout(async () => {
+    if (sync.busy) { sync.again = true; return; }
+    sync.busy = true;
+    try { await sync.ref.set({ t: S.t, s: JSON.stringify(S) }); syncStat(`동기화됨. 같은 Claude 계정으로 여는 기기끼리 자동으로 맞춰져. (${kst().slice(11, 16)})`); }
+    catch { syncStat('동기화 저장에 실패했어. 이 기기에는 저장돼 있어.'); }
+    sync.busy = false;
+    if (sync.again) { sync.again = false; sync.push(); }
+  }, 800);
+};
+(async () => {
+  const c = window.claude;
+  if (!c?.use) return;
+  const [db, user] = await Promise.all([c.use('db'), c.use('user')]).catch(() => []);
+  if (!db || !user) return;
+  const me = await user.id?.().catch(() => null);
+  if (!me) return;
+  syncStat('동기화 연결 중…');
+  const wait = setTimeout(() => { if (!sync.ready) syncStat('동기화 서버가 응답하지 않아. 이 기기에는 저장돼 있어.'); }, 10000);
+  sync.ref = db.doc(`data/users/${me}/main`);
+  sync.ref.onSnapshot(snap => {
+    if (snap.metadata?.fromCache) return;
+    clearTimeout(wait);
+    const first = !sync.ready;
+    sync.ready = true;
+    const r = snap.exists ? snap.data() : null;
+    if (r?.s && (r.t || 0) > (S.t || 0)) {
+      try { S = clean(JSON.parse(r.s)); S.t = r.t; saveLocal(); render(); syncStat('다른 기기에서 바꾼 내용을 가져왔어.'); } catch {}
+    } else if (!r || (S.t || 0) > (r.t || 0)) sync.push();
+    else if (first) syncStat('동기화됨. 같은 Claude 계정으로 여는 기기끼리 자동으로 맞춰져.');
+  }, () => { clearTimeout(wait); syncStat('동기화에 연결하지 못했어. 이 기기에는 저장돼 있어.'); });
+})();
+
+render();
+}
