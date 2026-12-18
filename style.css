@@ -83,7 +83,7 @@ ul,ol{list-style:none;margin:0;padding:0}
 #sf h3{margin:0 0 6px;font-size:16px}
 #sf li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 #sf li.done{text-decoration:line-through;color:var(--soft)}
-.data{padding-bottom:96px;margin-top:56px}.data .row{margin-top:14px}
+.data{padding-bottom:96px}.data .row{margin-top:14px}
 
 dialog{border:0;border-radius:14px;background:var(--bg);color:var(--ink);width:min(480px,calc(100vw - 24px));padding:22px}
 dialog::backdrop{background:#1b1511a0}
@@ -100,7 +100,9 @@ dialog label{font-size:14px;font-weight:600;display:block}
 nav.scroll{overflow-x:auto;display:flex;gap:4px;padding-block:12px;border-bottom:1px solid var(--line);white-space:nowrap}
 nav a{flex:none;color:var(--ink);font-weight:600;text-decoration:none;padding:8px 12px;border-radius:8px}
 nav a:hover{background:var(--line)}
-@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2;background:var(--bg)}}
+nav a[aria-current=page]{background:var(--ink);color:var(--bg)}
+main{padding-bottom:96px}
+nav.scroll{position:sticky;top:0;z-index:2;background:var(--bg)}
 html{scroll-padding-top:72px}
 #nextev{margin-left:12px;font-weight:700}#nextev:empty{display:none}
 .syms{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:var(--soft)}
@@ -108,7 +110,7 @@ html{scroll-padding-top:72px}
 .eq{font-size:13px;color:var(--soft)}
 .acts{display:flex;flex-wrap:wrap;gap:6px}
 .price .calc{font-size:20px;justify-content:end}
-section#income,section#incoming,section#events,section#api,section#sforder{margin-top:56px}
+section.tab{margin-top:24px}section.tab[hidden]{display:none}
 .big{font-family:Maple,"Pretendard Variable",sans-serif;font-size:32px;font-weight:700;margin-top:12px}
 .big b{color:var(--leg)}
 #bars{margin-top:12px;display:grid;gap:4px}

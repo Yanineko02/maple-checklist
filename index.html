@@ -28,20 +28,22 @@
   </div>
 </header>
 
-<nav class="wrap scroll" aria-label="섹션">
+<nav class="wrap scroll" id="tabs" aria-label="탭">
   <a href="#roadmap">로드맵</a><a href="#income">메소 기록</a><a href="#incoming">들어올 메소</a><a href="#events">강화 일정</a><a href="#sforder">스타포스</a><a href="#api">넥슨 API</a><a href="#backup">백업·동기화</a>
 </nav>
 
 <main class="wrap">
-  <div class="bar" id="roadmap">
+  <section id="roadmap" class="tab">
+  <div class="bar">
     <p id="pricedate"></p>
     <button id="rebase">지금 시세로 기준 갱신</button>
     <button id="add" class="main">아이템 추가</button>
   </div>
   <p class="note">하루 필요 메소는 보유 메소와 들어올 메소를 빼고, 앞 시기 목표까지 합쳐서 그 시기 말일까지 나눈 값이야. 메소 기록이 쌓이면 지금 속도로 언제 끝나는지도 보여줘.</p>
   <div id="phases"></div>
+  </section>
 
-  <section id="income">
+  <section id="income" class="tab">
     <h2>메소 기록</h2>
     <p class="note">보유 메소를 고치면 그날 기록이 자동으로 남아. 체크하면서 "메소에서 빼기"로 뺀 돈은 지출로 따로 쳐서 수입 계산에서 빠져.</p>
     <div id="rate"></div>
@@ -54,14 +56,14 @@
     <ul id="loglist"></ul>
   </section>
 
-  <section id="incoming">
+  <section id="incoming" class="tab">
     <h2>들어올 메소</h2>
     <p class="note">팔 템이나 받을 돈. 받기 전에도 그 시기 필요 메소 계산에서 미리 빼줘.</p>
     <ul id="inclist"></ul>
     <button id="incadd">들어올 메소 추가</button>
   </section>
 
-  <section id="events">
+  <section id="events" class="tab">
     <h2>강화 이벤트 일정</h2>
     <p class="note">공지 뜨면 날짜를 넣어둬. 가장 가까운 일정이 맨 위에 떠.</p>
     <ul id="evlist"></ul>
@@ -73,13 +75,13 @@
     </form>
   </section>
 
-  <section id="sforder">
+  <section id="sforder" class="tab">
     <h2>샤타 스타포스 순서</h2>
     <p class="note">첫 샤타에 강화할 것 먼저, 그다음 160제 이하, 마지막이 나머지. 장비 행의 "강화 비용"에서 기대 비용을 계산할 수 있어.</p>
     <div id="sf"></div>
   </section>
 
-  <section id="api">
+  <section id="api" class="tab">
     <h2>넥슨 API 불러오기</h2>
     <p class="note">캐릭터의 장착 장비와 아케인심볼을 불러와서 현재 성수, 잠재, 심볼 레벨을 채우고, 목표 성수 이상으로 장착한 아이템은 완료로 체크해. API 키는 <a href="https://openapi.nexon.com/" target="_blank" rel="noopener">NEXON Open API</a>에서 받고, 이 브라우저에만 저장돼(백업·동기화에 안 들어가).</p>
     <form id="apiform" class="row">
@@ -90,7 +92,7 @@
     <p id="apistat" role="status"></p>
   </section>
 
-  <section id="backup" class="data">
+  <section id="backup" class="tab data">
     <h2>백업·동기화</h2>
     <p id="syncstat" class="note"></p>
     <div class="row">

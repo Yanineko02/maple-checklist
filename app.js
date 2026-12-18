@@ -540,5 +540,25 @@ sync.push = () => {
   }, () => { clearTimeout(wait); syncStat('동기화에 연결하지 못했어. 이 기기에는 저장돼 있어.'); });
 })();
 
+// 탭: 한 번에 한 섹션만 보여준다. 주소 끝의 #이름으로 열 탭을 기억한다
+const TABS = [...document.querySelectorAll('section.tab')].map(s => s.id);
+function showTab(scroll) {
+  const id = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : TABS[0];
+  for (const t of TABS) $(t).hidden = t !== id;
+  for (const a of $('tabs').querySelectorAll('a')) a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + id) || a.removeAttribute('aria-current');
+  const cur = $('tabs').querySelector('[aria-current]');
+  cur?.setAttribute('aria-current', 'page');
+  if (cur) $('tabs').scrollLeft = Math.max(0, cur.offsetLeft - ($('tabs').clientWidth - cur.offsetWidth) / 2);
+  const nav = $('tabs'), y = nav.getBoundingClientRect().top + scrollY;
+  if (scroll && scrollY > y) scrollTo({ top: y });
+}
+$('tabs').addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a) return;
+  e.preventDefault();
+  history.replaceState(null, '', a.getAttribute('href'));
+  showTab(true);
+});
+addEventListener('hashchange', () => showTab(true));
+showTab(false);
 render();
 }
