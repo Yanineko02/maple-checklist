@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23f2a900' stroke='%233a2413' d='m12 2 3 7 7 .6-5.3 4.7 1.6 7.2L12 17.7 5.7 21.5l1.6-7.2L2 9.6 9 9z'/></svg>">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=202612182017">
+<link rel="stylesheet" href="style.css?v=202612182022">
 </head>
 <body>
 <header>
@@ -78,9 +78,13 @@
   </section>
 
   <section id="sforder" class="tab">
-    <h2>샤타 스타포스 순서</h2>
-    <p class="note">첫 샤타에 강화할 것 먼저, 그다음 160제 이하, 마지막이 나머지. 장비 행의 "강화 비용"에서 기대 비용을 계산할 수 있어.</p>
+    <h2>스타포스 순서</h2>
+    <p class="note">"스타포스 순서에 넣기"를 켠 장비를 체크 항목별로 묶어서 보여줘. 항목에 안 들어간 건 레벨 낮은 순으로 맨 뒤에 와. 장비 행의 "강화 비용"에서 기대 비용을 계산할 수 있어.</p>
     <div id="sf"></div>
+    <h3 class="sub">체크 항목 관리</h3>
+    <p class="note">아이템 추가·수정 창에 체크박스로 나오는 항목이야. 위에 있는 항목이 스타포스 순서에서도 먼저 나와.</p>
+    <ul id="taglist" class="tagl"></ul>
+    <form id="tagform" class="row"><label class="grow">새 항목<input id="tag-new" maxlength="20" placeholder="예: 두 번째 샤타"></label><button class="main">항목 추가</button></form>
   </section>
 
   <section id="api" class="tab">
@@ -115,8 +119,8 @@
   <div class="row end"><button value="x">취소</button><button id="pok" class="main" value="ok">불러오기</button></div>
 </form></dialog>
 <div id="toast" role="status"></div>
-<script src="data.js?v=202612182017"></script>
-<script src="sf.js?v=202612182017"></script>
-<script src="app.js?v=202612182017"></script>
+<script src="data.js?v=202612182022"></script>
+<script src="sf.js?v=202612182022"></script>
+<script src="app.js?v=202612182022"></script>
 </body>
 </html>

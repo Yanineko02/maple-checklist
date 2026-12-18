@@ -80,7 +80,7 @@ ul,ol{list-style:none;margin:0;padding:0}
 
 .sf,.data{margin-top:56px}
 .note{color:var(--soft);margin-top:4px}
-#sf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:16px}
+#sf{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px;margin-top:16px}
 #sf h3{margin:0 0 6px;font-size:16px}
 #sf li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 #sf li.done{text-decoration:line-through;color:var(--soft)}
@@ -109,6 +109,12 @@ html{scroll-padding-top:72px}
 .syms{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:var(--soft)}
 .syms b{color:var(--ink)}.syms .max b{color:var(--leg)}
 .eq{font-size:13px;color:var(--soft)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.chips span{font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--line)}
+#f-tags{display:grid;gap:2px}.newtag{margin-top:8px}.newtag input{flex:1 1 160px;width:auto}
+h3.sub{margin:40px 0 0;font-size:20px}
+.tagl li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.tagl li input{flex:1 1 180px;width:auto}.tagl .row button{min-height:40px;padding:0 10px;font-size:14px}
+#sf small{color:var(--soft)}
 .acts{display:flex;flex-wrap:wrap;gap:6px}
 .price .calc{font-size:20px;justify-content:end}
 section.tab{margin-top:24px}section.tab[hidden]{display:none}

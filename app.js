@@ -64,6 +64,14 @@ function clean(d) {
   // v3 이전 저장본은 예전 고정 기간, 새로 온 사람은 이번 달·다음 달
   if (!phases.length) phases = [monthPhase(ymOf(today()), ymOf(today()), 0), monthPhase(nextYm(ymOf(today())), nextYm(ymOf(today())), 1)];
   const vp = p => phases.some(x => x.id === p) ? p : phases[0].id;
+  // 사용자가 만든 체크 항목. 예전 저장본은 "첫 샤타에 강화" 하나로 시작
+  const tseen = new Set();
+  const tags = (Array.isArray(d.tags) ? d.tags : [{ id: 'first', name: '첫 샤타에 강화' }]).slice(0, 20).filter(t => t && typeof t === 'object').map((t, n) => {
+    let id = String(t.id ?? '').replace(/[^\w-]/g, '') || 't' + n;
+    while (tseen.has(id)) id += 'x';
+    tseen.add(id);
+    return { id, name: str(t.name, 20) || '이름 없는 항목' };
+  });
   const items = d.items.slice(0, 200).filter(i => i && typeof i === 'object').map((i, n) => {
     let id = String(i.id ?? '').replace(/[^\w-]/g, '') || 'i' + n;
     while (seen.has(id)) id += 'x';
@@ -71,7 +79,7 @@ function clean(d) {
     const price = num(i.price);
     const o = {
       id, name: str(i.name || '이름 없음', 40), slot: str(i.slot, 20), phase: vp(i.phase),
-      lv: num(i.lv) ?? 0, sf: !!i.sf, first: !!i.first, star: star(i.star), pot: str(i.pot, 30),
+      lv: num(i.lv) ?? 0, sf: !!i.sf, tags: (Array.isArray(i.tags) ? i.tags : i.first ? ['first'] : []).filter(t => tseen.has(t)), star: star(i.star), pot: str(i.pot, 30),
       price, base: 'base' in i ? num(i.base) : price, memo: str(i.memo, 200), done: !!i.done,
       kind: i.kind === 'sym' ? 'sym' : 'gear', match: str(i.match, 40), cur: i.cur == null || i.cur === '' ? null : Math.min(30, Math.round(num(i.cur) ?? 0)),
       sfc: num(i.sfc),
@@ -101,7 +109,7 @@ function clean(d) {
   const byDate = new Map();
   for (const l of Array.isArray(d.log) ? d.log : []) if (l && isDate(l.d) && num(l.m) != null) byDate.set(l.d, num(l.m));
   return {
-    v: 3, phases, t: num(d.t) ?? 0, meso: num(d.meso) ?? 0, priceDate: str(d.priceDate, 30), items,
+    v: 3, phases, tags, t: num(d.t) ?? 0, meso: num(d.meso) ?? 0, priceDate: str(d.priceDate, 30), items,
     log: [...byDate].sort((a, b) => a[0] < b[0] ? -1 : 1).slice(-400).map(([d, m]) => ({ d, m })),
     spend: (Array.isArray(d.spend) ? d.spend : []).filter(s => s && isDate(s.d)).slice(-400).map(s => ({ d: s.d, a: sgn(s.a) })),
     inc: (Array.isArray(d.inc) ? d.inc : []).slice(0, 100).filter(x => x && typeof x === 'object').map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('n'), name: str(x.name, 40), amt: num(x.amt), phase: vp(x.phase), done: !!x.done })),
@@ -222,7 +230,7 @@ function row(i) {
     <input type="checkbox" class="chk" data-a="done" aria-label="${esc(i.name)} 완료" ${i.done ? 'checked' : ''}>
     <div><h3>${esc(i.name)}${i.slot && i.slot !== i.name ? `<small>${esc(i.slot)}</small>` : ''}</h3>
       ${i.star ? stars(i.star) : i.sf ? '<div class="stars">목표 성 미정</div>' : ''}${i.pot ? `<div class="pot">잠재 ${esc(i.pot)}</div>` : ''}
-      ${eq}
+      ${eq}${i.tags.length ? `<div class="chips">${i.tags.map(t => S.tags.find(x => x.id === t)).filter(Boolean).map(t => `<span>${esc(t.name)}</span>`).join('')}</div>` : ''}
       ${i.opts || i.add ? `<div class="opts">${(i.opts ?? []).map(o => `<button data-a="opt" data-v="${esc(o)}" aria-pressed="${i.opt === o}">${esc(o)}</button>`).join('')}${i.add ? `<button data-a="add" aria-pressed="${!!i.addDone}">${esc(i.add)}</button>` : ''}</div>` : ''}
       ${i.memo ? `<div class="memo">${esc(i.memo)}</div>` : ''}
       <div class="acts">${i.alt && !i.done ? `<button class="swap" data-a="swap">${i.alt.star}성으로 ${i.alt.star < i.star ? '낮추기' : '되돌리기'}</button>` : ''}${i.sf && i.star && !i.done ? `<button class="swap" data-a="sfcalc">강화 비용${i.sfc != null ? ` +${fmt(i.sfc)}` : ''}</button>` : ''}</div>
@@ -259,8 +267,10 @@ function renderEvents() {
 }
 function renderSf() {
   const sf = ordered().filter(i => i.sf);
-  $('sf').innerHTML = [['첫 샤타', sf.filter(i => i.first)], ['160제 이하', sf.filter(i => !i.first && i.lv <= 160)], ['나머지', sf.filter(i => !i.first && i.lv > 160)]]
-    .map(([h, a]) => `<div><h3>${h}</h3><ol>${a.map(i => `<li class="${i.done ? 'done' : ''}"><span>${esc(i.name)}</span><span>${i.eq ? i.eq.star + ' → ' : ''}${i.star ? i.star + '성' : '미정'}</span></li>`).join('') || '<li>없음</li>'}</ol></div>`).join('');
+  const li = i => `<li class="${i.done ? 'done' : ''}"><span>${esc(i.name)}${i.lv ? ` <small>${i.lv}제</small>` : ''}</span><span>${i.eq ? i.eq.star + ' → ' : ''}${i.star ? i.star + '성' : '미정'}</span></li>`;
+  const groups = [...S.tags.map(t => [t.name, sf.filter(i => i.tags.includes(t.id))]), ['나머지 (레벨 낮은 순)', sf.filter(i => !i.tags.length).sort((a, b) => (a.lv || 999) - (b.lv || 999))]];
+  $('sf').innerHTML = groups.map(([h, a]) => `<div><h3>${esc(h)}</h3><ol>${a.map(li).join('') || '<li>없음</li>'}</ol></div>`).join('');
+  $('taglist').innerHTML = S.tags.map((t, k) => `<li data-id="${t.id}"><input data-a="tagname" maxlength="20" aria-label="항목 이름" value="${esc(t.name)}"><span class="row"><button data-a="tagup" ${k ? '' : 'disabled'} aria-label="${esc(t.name)} 위로">위로</button><button data-a="tagdown" ${k < S.tags.length - 1 ? '' : 'disabled'} aria-label="${esc(t.name)} 아래로">아래로</button><button class="del" data-a="tagdel">삭제</button></span></li>`).join('') || '<li class="empty">아직 없어.</li>';
 }
 
 function render() {
@@ -323,19 +333,56 @@ function edit(i, kind = 'gear') {
   const symFields = v.kind === 'sym' ? `<fieldset><legend>지역별 현재 레벨과 모은 심볼 (목표 20레벨)</legend><div class="symgrid">${SYM.names.map((n, r) => `<span>${n}</span>${f('f-sl' + r, '레벨', v.sym.lv[r], 'type="number" inputmode="numeric" min="1" max="20"')}${f('f-sg' + r, '모은 개수', v.sym.g[r] || '', nums)}`).join('')}</div></fieldset>` : '';
   $('form').innerHTML = `<h2>${i ? '아이템 수정' : '아이템 추가'}</h2>
     ${i ? '' : `<label>종류<select id="f-kind">${[['gear', '장비 (스타포스 있음)'], ['etc', '기타 (스타포스 없는 템, 비용)'], ['sym', '아케인심볼']].map(([k, t]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`}
-    <div class="two">${f('f-name', '이름', v.name, 'maxlength="40" required')}${f('f-slot', '부위', v.slot, 'maxlength="20"')}</div>
+    ${v.kind === 'sym' ? `<div class="two">${f('f-name', '이름', v.name, 'maxlength="40" required')}${f('f-slot', '부위', v.slot, 'maxlength="20"')}</div>`
+    : `<div class="two"><label>부위<select id="f-slot">${['', ...SLOTS, ...(v.slot && !SLOTS.includes(v.slot) ? [v.slot] : [])].map(o => `<option value="${esc(o)}" ${o === (v.slot || '') ? 'selected' : ''}>${o ? esc(o) : '고르기'}</option>`).join('')}</select></label>
+    <label>아이템 목록에서 고르기<select id="f-pick"></select></label></div>
+    ${f('f-name', '이름 (줄임말로 바꿔도 돼)', v.name, 'maxlength="40" required')}<p id="f-set" class="note"></p>`}
     <div class="two"><label>시기<select id="f-phase">${S.phases.map(p => `<option value="${p.id}" ${p.id === v.phase ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>${v.kind === 'sym' ? '' : f('f-price', '시세(억)', v.price, nums)}</div>
     ${symFields}
     ${v.kind === 'sym' ? '' : `<div class="two">${f('f-star', '목표 성', v.star, 'type="number" inputmode="numeric" min="0" max="30"')}${f('f-lv', '착용 레벨', v.lv || '', 'type="number" inputmode="numeric" min="0" max="300"')}</div>
-    ${f('f-pot', '잠재', v.pot, 'maxlength="30"')}
+    ${f('f-pot', '목표 잠재', v.pot, 'maxlength="30" list="pot-hints" placeholder="예: 주스탯 27%"')}<datalist id="pot-hints">${POT_HINTS.map(p => `<option value="${p}">`).join('')}</datalist>
     ${f('f-match', '게임 속 아이템 이름 (넥슨 API로 찾을 때)', v.match, 'maxlength="40" placeholder="예: 커맨더 포스 이어링"')}`}
     ${f('f-memo', '메모', v.memo, 'maxlength="200"')}
-    ${v.kind === 'sym' ? '' : `<div><label class="ck"><input id="f-sf" type="checkbox" ${v.sf ? 'checked' : ''}>스타포스 순서에 넣기</label>
-    <label class="ck"><input id="f-first" type="checkbox" ${v.first ? 'checked' : ''}>첫 샤타에 강화</label></div>`}
+    ${v.kind === 'sym' ? '' : `<fieldset><legend>체크 항목</legend><div id="f-tags"><label class="ck"><input id="f-sf" type="checkbox" ${v.sf ? 'checked' : ''}>스타포스 순서에 넣기</label>
+    ${S.tags.map(t => `<label class="ck"><input type="checkbox" data-tag="${t.id}" ${(v.tags || []).includes(t.id) ? 'checked' : ''}>${esc(t.name)}</label>`).join('')}</div>
+    <div class="row newtag"><input id="f-newtag" maxlength="20" placeholder="새 항목, 예: 두 번째 샤타" aria-label="새 체크 항목 이름"><button type="button" id="f-addtag">항목 추가</button></div></fieldset>`}
     ${i ? '<div class="row"><button type="button" id="f-up">순서 위로</button><button type="button" id="f-down">순서 아래로</button></div>' : ''}
     <div class="row end">${i ? '<button type="button" id="f-del" class="del">삭제</button>' : ''}<button type="button" id="f-x">취소</button><button class="main" value="ok">저장</button></div>`;
   $('f-x').onclick = () => $('dlg').close();
   if (!i) $('f-kind').onchange = e => edit(null, e.target.value);
+  if ($('f-pick')) {
+    const fill = () => {
+      const list = CATALOG.filter(c => c.slot === $('f-slot').value);
+      $('f-pick').innerHTML = `<option value="">${list.length ? '직접 입력' : '이 부위는 목록 없음'}</option>` + list.map((c, k) => `<option value="${k}" ${c.name === v.name || c.short === v.name ? 'selected' : ''}>${esc(c.name)}${c.short ? ` (${esc(c.short)})` : ''}${c.lv ? `, ${c.lv}제` : ''}</option>`).join('');
+      $('f-pick').disabled = !list.length;
+      return list;
+    };
+    let list = fill();
+    $('f-slot').onchange = () => { list = fill(); $('f-set').textContent = ''; };
+    $('f-pick').onchange = () => {
+      const c = list[+$('f-pick').value];
+      if (!c) return;
+      $('f-name').value = c.short || c.name;
+      if ($('f-lv')) $('f-lv').value = c.lv || '';
+      if ($('f-match')) $('f-match').value = c.match;
+      if ($('f-sf')) $('f-sf').checked = c.sf;
+      $('f-set').textContent = [c.set && `${c.set} 세트`, c.lv && `착용 레벨 ${c.lv}`, c.sf ? '스타포스 가능' : '스타포스 없음'].filter(Boolean).join(', ');
+    };
+  }
+  if ($('f-addtag')) {
+    const add = () => {
+      const name = $('f-newtag').value.trim().slice(0, 20);
+      if (!name) return $('f-newtag').focus();
+      const t = { id: uid('t'), name };
+      S.tags.push(t); save();
+      const l = document.createElement('label'); l.className = 'ck';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.dataset.tag = t.id; c.checked = true;
+      l.append(c, name); $('f-tags').append(l);
+      $('f-newtag').value = ''; $('f-newtag').focus();
+    };
+    $('f-addtag').onclick = add;
+    $('f-newtag').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+  }
   if (i) {
     $('f-del').onclick = () => { $('dlg').close(); undoable(`${i.name} 삭제함.`, () => { S.items = S.items.filter(x => x.id !== i.id); }); };
     $('f-up').onclick = () => move(i.id, -1); $('f-down').onclick = () => move(i.id, 1);
@@ -352,7 +399,7 @@ function move(id, dir) {
 $('form').addEventListener('submit', () => {
   const old = editing && find(editing), val = id => $(id)?.value ?? '';
   if (old ? old.kind === 'sym' : val('f-kind') === 'sym') {
-    const it = old ?? { id: uid('u'), kind: 'sym', done: false, sf: false, lv: 0, star: null, pot: '', match: '', cur: null, sfc: null };
+    const it = old ?? { id: uid('u'), kind: 'sym', done: false, sf: false, tags: [], lv: 0, star: null, pot: '', match: '', cur: null, sfc: null };
     Object.assign(it, { name: val('f-name').trim() || '아케인심볼 20레벨', slot: val('f-slot').trim(), phase: validPhase(val('f-phase')), memo: val('f-memo').trim() });
     it.sym = { lv: SYM.names.map((_, r) => Math.min(20, Math.max(1, Math.round(num(val('f-sl' + r)) ?? 1)))), g: SYM.names.map((_, r) => Math.round(num(val('f-sg' + r)) ?? 0)) };
     it.price = it.base = Math.round(symLeft(it.sym).meso * 100) / 100;
@@ -360,7 +407,7 @@ $('form').addEventListener('submit', () => {
     return commit();
   }
   const price = num(val('f-price'));
-  const n = { name: val('f-name').trim() || '이름 없음', slot: val('f-slot').trim(), phase: validPhase(val('f-phase')), price, star: star(val('f-star')), lv: num(val('f-lv')) ?? 0, pot: val('f-pot').trim(), memo: val('f-memo').trim(), match: val('f-match').trim(), sf: $('f-sf').checked, first: $('f-first').checked };
+  const n = { name: val('f-name').trim() || '이름 없음', slot: val('f-slot').trim(), phase: validPhase(val('f-phase')), price, star: star(val('f-star')), lv: num(val('f-lv')) ?? 0, pot: val('f-pot').trim(), memo: val('f-memo').trim(), match: val('f-match').trim(), sf: $('f-sf').checked, tags: [...$('form').querySelectorAll('[data-tag]:checked')].map(c => c.dataset.tag).filter(t => S.tags.some(x => x.id === t)) };
   if (old) { Object.assign(old, n); if (old.base == null) old.base = price; }
   else S.items.push({ id: uid('u'), base: price, done: false, kind: 'gear', cur: null, sfc: null, ...n });
   commit();
@@ -441,6 +488,23 @@ $('phform').addEventListener('click', e => {
 
 $('rebase').onclick = () => undoable('지금 시세를 기준으로 저장함.', () => { S.items.forEach(i => { i.base = i.price; }); S.priceDate = kst().slice(0, 16).replace('T', ' '); });
 $('reset').onclick = () => undoable('처음 상태로 돌림.', () => { S = fresh(); });
+
+// 체크 항목 관리
+$('taglist').addEventListener('change', e => {
+  const t = S.tags.find(x => x.id === e.target.closest('[data-id]')?.dataset.id);
+  if (t && e.target.dataset.a === 'tagname') { t.name = e.target.value.trim().slice(0, 20) || t.name; commit(); }
+});
+$('taglist').addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const id = b.closest('[data-id]').dataset.id, k = S.tags.findIndex(x => x.id === id), a = b.dataset.a;
+  if (a === 'tagup' || a === 'tagdown') { const j = a === 'tagup' ? k - 1 : k + 1; [S.tags[k], S.tags[j]] = [S.tags[j], S.tags[k]]; commit(); $('taglist').querySelector(`[data-id="${id}"] [data-a=${a}]`)?.focus(); }
+  if (a === 'tagdel') { const t = S.tags[k]; undoable(`"${t.name}" 항목 삭제함.`, () => { S.tags.splice(k, 1); S.items.forEach(i => { i.tags = i.tags.filter(x => x !== id); }); }); }
+});
+$('tagform').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('tag-new').value.trim().slice(0, 20); if (!name) return;
+  S.tags.push({ id: uid('t'), name }); $('tag-new').value = ''; commit();
+});
 
 // 스타포스 기대 비용
 let sfItem, sfLast;
