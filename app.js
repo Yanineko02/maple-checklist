@@ -584,7 +584,6 @@ $('phform').addEventListener('click', e => {
   }
 });
 
-$('rebase').onclick = () => undoable('지금 시세를 기준으로 저장함.', () => { S.items.forEach(i => { i.base = i.price; }); S.priceDate = kst().slice(0, 16).replace('T', ' '); });
 $('reset').onclick = () => undoable('처음 상태로 돌림.', () => { S = fresh(); });
 
 // 체크 항목 관리
