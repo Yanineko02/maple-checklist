@@ -713,13 +713,22 @@ async function nx(path, key) {
   }
   return j;
 }
-$('apiform').addEventListener('submit', async e => {
+$('apiform').addEventListener('submit', e => {
   e.preventDefault();
   const key = $('api-key').value.trim(), name = $('api-name').value.trim();
   if (!key || !name) return;
   try { localStorage.setItem(KEYAPI, key); } catch {}
-  const st = $('apistat'), go = $('api-go');
-  go.disabled = true; st.textContent = '불러오는 중…';
+  apiLoad(key, name);
+});
+// 로드맵 탭의 "API 갱신": 저장된 키와 캐릭터 이름으로 다시 불러온다
+$('apisync').onclick = () => {
+  let key = ''; try { key = localStorage.getItem(KEYAPI) || ''; } catch {}
+  if (!key || !S.api.name) { location.hash = '#api'; toast('넥슨 API 탭에서 API 키랑 캐릭터 이름부터 넣어줘.'); $(key ? 'api-name' : 'api-key').focus(); return; }
+  apiLoad(key, S.api.name, true);
+};
+async function apiLoad(key, name, quick) {
+  const st = $('apistat'), go = $('api-go'), sb = $('apisync');
+  go.disabled = sb.disabled = true; st.textContent = '불러오는 중…'; sb.textContent = '불러오는 중…';
   try {
     const { ocid } = await nx('id?character_name=' + encodeURIComponent(name), key);
     if (!ocid) throw new Error('캐릭터를 못 찾았어. 이름을 확인해줘.');
@@ -755,11 +764,13 @@ $('apiform').addEventListener('submit', async e => {
     S.api = { name, at };
     commit();
     st.textContent = `불러옴 (${at}). 장비 ${found.length}개, 아케인심볼 ${symN}개 확인.` + (done.length ? ` 완료 처리: ${done.join(', ')}.` : '');
-    if (done.length) toast(`${done.length}개 완료 처리함.`, '되돌리기', () => { S = old; commit(); });
+    if (done.length) toast(`API 갱신함. ${done.length}개 완료 처리: ${done.join(', ')}.`, '되돌리기', () => { S = old; commit(); });
+    else if (quick) toast(`API 갱신함. 장비 ${found.length}개, 심볼 ${symN}개 확인.`);
   } catch (err) {
     st.textContent = err.message || '불러오지 못했어.';
-  } finally { go.disabled = false; }
-});
+    if (quick) toast(err.message || 'API를 불러오지 못했어.');
+  } finally { go.disabled = sb.disabled = false; sb.textContent = 'API 갱신'; sb.title = S.api.at ? `마지막 갱신 ${S.api.at}` : ''; }
+}
 
 // 백업
 $('copy').onclick = async () => {
