@@ -6,7 +6,10 @@ const num = v => { const n = parseFloat(v); return v === '' || v == null || !isF
 const sgn = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const str = (v, n) => String(v ?? '').slice(0, n);
 const r1 = n => Math.round(n * 10) / 10;
-const fmt = n => r1(n).toLocaleString('ko-KR') + '억';
+// 억 단위 표기. 1만억(1조) 이상은 조로 묶는다
+const fmt = n => { const a = Math.abs(n), sg = n < 0 ? '-' : ''; if (a < 10000) return sg + r1(a).toLocaleString('ko-KR') + '억'; const jo = Math.floor(a / 10000), ek = Math.round(a % 10000); return sg + jo.toLocaleString('ko-KR') + '조' + (ek ? ' ' + ek.toLocaleString('ko-KR') + '억' : ''); };
+// 억 칸에 메소 단위 숫자(1만 이상)를 넣으면 억으로 바꾼다. 예: 5000000000 → 50
+const eokFix = v => v != null && v >= 1e4 ? v / 1e8 : v;
 const clone = o => JSON.parse(JSON.stringify(o));
 const isDate = d => /^\d{4}-\d\d-\d\d$/.test(d);
 // 한국 시간 기준
@@ -140,7 +143,9 @@ function clean(d) {
     if (Array.isArray(i.opts)) { o.opts = i.opts.slice(0, 8).map(x => str(x, 20)); o.opt = o.opts.includes(i.opt) ? i.opt : null; }
     if (i.add) { o.add = str(i.add, 40); o.addDone = !!i.addDone; }
     if (i.alt && typeof i.alt === 'object') o.alt = { star: star(i.alt.star), price: num(i.alt.price), base: num(i.alt.base) };
-    if (i.sfo && typeof i.sfo === 'object') o.sfo = { lv: num(i.sfo.lv) ?? 0, cur: num(i.sfo.cur) ?? 0, to: num(i.sfo.to) ?? 0, shine: !!i.sfo.shine, guard: !!i.sfo.guard, spare: num(i.sfo.spare) ?? 0 };
+    if (i.sfo && typeof i.sfo === 'object') o.sfo = { lv: num(i.sfo.lv) ?? 0, cur: num(i.sfo.cur) ?? 0, to: num(i.sfo.to) ?? 0, shine: !!i.sfo.shine, guard: !!i.sfo.guard, spare: eokFix(num(i.sfo.spare)) ?? 0 };
+    // 예전 버그로 스페어를 메소 단위로 계산한 강화 비용(10조억 이상)은 지우고 다시 계산하게 한다
+    if (o.sfc != null && o.sfc >= 1e5) o.sfc = null;
     const sp = i.spec && typeof i.spec === 'object' ? i.spec : null;
     o.spec = { pg: GRADES.includes(sp?.pg) ? sp.pg : '', ag: GRADES.includes(sp?.ag) ? sp.ag : '', pm: sp?.pm === 'each' ? 'each' : 'sum', am: sp?.am === 'each' ? 'each' : 'sum', pot: specRows(sp?.pot), add: specRows(sp?.add), opt: specRows(sp?.opt) };
     // 예전 "27%" 같은 잠재 메모는 주스탯 % 목표로 옮긴다
@@ -612,7 +617,7 @@ function sfDialog(i) {
     <div class="three"><label>착용 레벨<input id="s-lv" type="number" inputmode="numeric" min="0" max="300" value="${o.lv}"></label>
     <label>현재 성<input id="s-cur" type="number" inputmode="numeric" min="0" max="24" value="${o.cur}"></label>
     <label>목표 성<input id="s-to" type="number" inputmode="numeric" min="1" max="25" value="${o.to}"></label></div>
-    <label>스페어(노작) 가격(억)<input id="s-spare" type="number" inputmode="decimal" min="0" step="any" value="${o.spare || ''}" placeholder="0"></label>
+    <label>스페어(노작) 가격 (억 단위, 예: 50)<input id="s-spare" type="number" inputmode="decimal" min="0" step="any" value="${o.spare || ''}" placeholder="0"></label>
     <div><label class="ck"><input id="s-shine" type="checkbox" ${o.shine ? 'checked' : ''}>샤이닝 스타포스 (비용 30% 할인, 21성 이하 파괴 30% 감소)</label>
     <label class="ck"><input id="s-guard" type="checkbox" ${o.guard ? 'checked' : ''}>15~17성 파괴 방지 (비용 +200%)</label></div>
     <p class="note">파괴되면 스페어 1개로 12성 복구한다고 보고 2만 번 돌려본 결과야. 흔적 복구(파괴 직전 성으로 복구)와 할인 쿠폰, 5·10·15성 100% 이벤트는 안 넣었어.</p>
@@ -628,7 +633,8 @@ function sfRun() {
   const lv = num($('s-lv').value) ?? 0, cur = Math.round(num($('s-cur').value) ?? 0), to = Math.round(num($('s-to').value) ?? 0);
   const out = $('s-out'), max = lv >= 138 ? 25 : lv >= 128 ? 20 : lv >= 118 ? 15 : lv >= 108 ? 10 : lv >= 95 ? 8 : 5;
   if (!lv || to <= cur || to > max) { out.innerHTML = `<p class="err">${!lv ? '착용 레벨을 넣어줘.' : to > max ? `이 레벨은 ${max}성까지만 계산돼.` : '목표 성이 현재 성보다 높아야 해.'}</p>`; $('s-ok').disabled = true; return; }
-  const o = { lv, cur, to, shine: $('s-shine').checked, guard: $('s-guard').checked, spare: num($('s-spare').value) ?? 0 };
+  const o = { lv, cur, to, shine: $('s-shine').checked, guard: $('s-guard').checked, spare: eokFix(num($('s-spare').value)) ?? 0 };
+  if ((num($('s-spare').value) ?? 0) >= 1e4) $('s-spare').value = o.spare;
   out.innerHTML = '<p class="note">계산 중…</p>';
   setTimeout(() => {
     const r = sfSim({ ...o, n: to > 22 ? 5000 : 20000 }), eok = x => x / 1e8, sp = r.des * o.spare;
