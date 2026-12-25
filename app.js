@@ -304,7 +304,7 @@ function row(i) {
       ${i.memo ? `<div class="memo">${esc(i.memo)}</div>` : ''}
       <div class="acts">${i.alt && !i.done ? `<button class="swap" data-a="swap">${i.alt.star}성으로 ${i.alt.star < i.star ? '낮추기' : '되돌리기'}</button>` : ''}${i.sf && i.star && !i.done ? `<button class="swap" data-a="sfcalc">강화 비용${i.sfc != null ? ` +${fmt(i.sfc)}` : ''}</button>` : ''}</div>
     </div>
-    <div class="price"><span><input type="number" inputmode="decimal" min="0" step="any" data-a="price" aria-label="${esc(i.name)} 시세(억)" placeholder="시세" value="${i.price ?? ''}">억</span><div class="diff">${diffTag(i)}</div>${i.sfc != null ? `<small>강화 +${fmt(i.sfc)} 포함 ${fmt(cost(i))}</small>` : ''}</div>
+    <div class="price"><span><input type="number" inputmode="decimal" min="0" step="any" data-a="price" aria-label="${esc(i.name)} 시세(억)" placeholder="시세" value="${i.price ?? ''}">억</span><div class="diff">${diffTag(i)}</div>${i.sfc != null ? `<small class="tot">강화 포함 <b>${fmt(cost(i))}</b></small>` : ''}</div>
     <button class="edit" data-a="edit" aria-label="${esc(i.name)} 수정">수정</button></li>`;
 }
 
