@@ -174,7 +174,28 @@ legend{font-size:14px;font-weight:600;padding:0 4px}
 button:disabled{opacity:.4;cursor:default}
 #start:not(:empty){margin-top:24px;padding:20px 22px;border:2px dashed var(--line);border-radius:12px}
 #start ol{list-style:decimal;padding-left:1.3em;margin:10px 0 0;display:grid;gap:6px}
+#gearstat{margin-top:10px;font-weight:600}#gearstat:empty{display:none}
+#g-keyl[hidden]{display:none}
+.g0{--g:light-dark(#1c66c9,#7db4ff)}.g1{--g:light-dark(#8a3fc0,#d09bf5)}.g2{--g:light-dark(#946200,#ffc93d)}.g3{--g:var(--leg)}
+.gtop{display:flex;align-items:center;gap:16px;margin-top:24px}
+.gface{width:120px;height:120px;object-fit:none;object-position:50% 45%}
+.gname{font:700 26px/1.25 Maple,"Pretendard Variable","Malgun Gothic",sans-serif;margin:0}
+.gsub{margin:24px 0 8px;font-size:16px}
+.gst{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0}
+.gst dt{font-size:13px;color:var(--soft)}.gst dd{margin:0;font-size:18px;font-weight:700}
+.gpre{display:flex;flex-wrap:wrap;gap:6px;margin-top:28px}
+.gpre [aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.gear{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:20px}
+.gc{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px 12px;align-content:start;padding:12px;border:1.5px solid var(--line);border-radius:10px}
+.gi{width:48px;height:48px;border-radius:8px;border:2px solid var(--g,var(--line));display:grid;place-items:center;background:var(--field)}
+.gi img{max-width:38px;max-height:38px;image-rendering:pixelated}
+.gh small{font-size:13px;color:var(--soft)}.gh h3{margin:0;font-size:16px;line-height:1.3}
+.gs{font-size:14px;font-weight:700}.gs span{color:var(--star)}
+.gp,.go{grid-column:1/-1;font-size:14px}
+.gp{display:flex;flex-wrap:wrap;gap:0 10px}.gp b{color:var(--g,var(--soft));flex:0 0 100%}
+.go{color:var(--soft)}.go b{color:var(--ink)}
 @media(max-width:640px){
+.gear{grid-template-columns:1fr}
 .it{grid-template-columns:44px minmax(0,1fr) 56px;padding:12px 0}
 .it .price{grid-column:2;grid-row:2;text-align:left;width:auto;justify-self:start}
 .price span{justify-content:start}

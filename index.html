@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%23f2a900' stroke='%233a2413' d='m12 2 3 7 7 .6-5.3 4.7 1.6 7.2L12 17.7 5.7 21.5l1.6-7.2L2 9.6 9 9z'/></svg>">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css?v=202612250322">
+<link rel="stylesheet" href="style.css?v=202701010925">
 </head>
 <body>
 <header>
@@ -29,7 +29,7 @@
 </header>
 
 <nav class="wrap scroll" id="tabs" aria-label="탭">
-  <a href="#roadmap">로드맵</a><a href="#income">메소 기록</a><a href="#incoming">들어올 메소</a><a href="#events">강화 일정</a><a href="#sforder">스타포스</a><a href="#api">넥슨 API</a><a href="#backup">백업·동기화</a>
+  <a href="#roadmap">로드맵</a><a href="#gear">내 장비</a><a href="#income">메소 기록</a><a href="#incoming">들어올 메소</a><a href="#events">강화 일정</a><a href="#sforder">스타포스</a><a href="#api">넥슨 API</a><a href="#backup">백업·동기화</a>
 </nav>
 
 <main class="wrap">
@@ -43,6 +43,18 @@
   <p class="note">하루 필요 메소는 보유 메소와 들어올 메소를 빼고, 앞 시기 목표까지 합쳐서 그 시기 말일까지 나눈 값이야. 메소 기록이 쌓이면 지금 속도로 언제 끝나는지도 보여줘.</p>
   <div id="start"></div>
   <div id="phases"></div>
+  </section>
+
+  <section id="gear" class="tab">
+    <h2>내 장비</h2>
+    <p class="note">넥슨 API로 착용 장비, 프리셋, 능력치를 불러와. 로드맵에 있는 아이템의 현재 성수랑 완료 체크도 같이 갱신돼. 장비는 게임에서 바꾼 뒤 조금 늦게 반영될 수 있어.</p>
+    <form id="gearform" class="row">
+      <label class="grow" id="g-keyl">API 키 (<a href="https://openapi.nexon.com/" target="_blank" rel="noopener">NEXON Open API</a>에서 발급, 이 브라우저에만 저장)<input id="g-key" type="password" autocomplete="off" spellcheck="false"></label>
+      <label>캐릭터 이름<input id="g-name" maxlength="20" autocomplete="off" required></label>
+      <button class="main" id="g-go">불러오기</button>
+    </form>
+    <p id="gearstat" role="status"></p>
+    <div id="gearbox"></div>
   </section>
 
   <section id="income" class="tab">
@@ -120,8 +132,8 @@
   <div class="row end"><button value="x">취소</button><button id="pok" class="main" value="ok">불러오기</button></div>
 </form></dialog>
 <div id="toast" role="status"></div>
-<script src="data.js?v=202612250322"></script>
-<script src="sf.js?v=202612250322"></script>
-<script src="app.js?v=202612250322"></script>
+<script src="data.js?v=202701010925"></script>
+<script src="sf.js?v=202701010925"></script>
+<script src="app.js?v=202701010925"></script>
 </body>
 </html>

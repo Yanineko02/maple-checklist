@@ -98,6 +98,41 @@ function specCheck(i) {
   return out;
 }
 
+// 내 장비 탭: 넥슨 API에서 불러온 착용 장비·프리셋·능력치 사본
+const OPTS = ['str', 'dex', 'int', 'luk', 'max_hp', 'attack_power', 'magic_power', 'boss_damage', 'damage', 'all_stat'];
+const GEAR_ORDER = ['무기', '보조무기', '엠블렘', '모자', '상의', '하의', '신발', '장갑', '망토', '어깨장식', '얼굴장식', '눈장식', '귀고리', '반지1', '반지2', '반지3', '반지4', '펜던트', '펜던트2', '벨트', '포켓 아이템', '뱃지', '훈장', '기계 심장'];
+const GEAR_STATS = ['전투력', '보스 몬스터 데미지', '데미지', '최종 데미지', '방어율 무시', '크리티컬 데미지', '크리티컬 확률', '공격력', '마력', '재사용 대기시간 감소 (초)', '재사용 대기시간 감소 (%)', '스타포스', '아케인포스', '어센틱포스', 'STR', 'DEX', 'INT', 'LUK', 'HP'];
+const nxImg = u => /^https:\/\/open\.api\.nexon\.com\/[^\s"'<>]+$/.test(u) ? String(u).slice(0, 600) : '';
+const txts = (a, n = 3) => (Array.isArray(a) ? a : []).slice(0, n).map(x => str(x, 40));
+const optsOf = o => Object.fromEntries(OPTS.map(k => [k, +(o?.[k]) || 0]).filter(x => x[1]));
+function cleanGear(g) {
+  if (!g || typeof g !== 'object' || !Array.isArray(g.pool)) return null;
+  const pool = g.pool.slice(0, 120).filter(x => x && typeof x === 'object').map(x => ({
+    slot: str(x.slot, 20), name: str(x.name, 40), icon: nxImg(x.icon), star: num(x.star) ?? 0, lv: num(x.lv) ?? 0, grade: str(x.grade, 10), lines: txts(x.lines), add: str(x.add, 10), alines: txts(x.alines),
+    opt: optsOf(x.opt), scr: num(x.scr) ?? 0, soul: str(x.soul, 40), ring: num(x.ring) ?? 0 }));
+  const ix = a => (Array.isArray(a) ? a : []).slice(0, 30).filter(n => Number.isInteger(n) && pool[n]);
+  return {
+    name: str(g.name, 20), lv: num(g.lv) ?? 0, job: str(g.job, 20), world: str(g.world, 20), img: nxImg(g.img), at: str(g.at, 16), pool, now: ix(g.now), pre: [0, 1, 2].map(k => ix(g.pre?.[k])), no: [1, 2, 3].includes(g.no) ? g.no : 0,
+    stat: Object.fromEntries(GEAR_STATS.filter(k => g.stat?.[k] != null).map(k => [k, str(g.stat[k], 20)])),
+    sets: (Array.isArray(g.sets) ? g.sets : []).slice(0, 20).map(x => ({ n: str(x?.n, 30), c: num(x?.c) ?? 0 })),
+  };
+}
+// API 응답 → 저장 형식. 프리셋끼리 겹치는 장비는 한 번만 저장한다
+function gearFrom(eq, basic, stat, sets, name, at) {
+  const pool = [], seen = new Map();
+  const put = list => (Array.isArray(list) ? list : []).map(g => {
+    const x = { slot: g.item_equipment_slot, name: g.item_name, icon: g.item_icon, star: +g.starforce || 0, lv: +g.item_base_option?.base_equipment_level || 0, grade: g.potential_option_grade, lines: [g.potential_option_1, g.potential_option_2, g.potential_option_3].filter(Boolean),
+      add: g.additional_potential_option_grade, alines: [g.additional_potential_option_1, g.additional_potential_option_2, g.additional_potential_option_3].filter(Boolean), opt: g.item_add_option, scr: +g.scroll_upgrade || 0, soul: g.soul_option, ring: +g.special_ring_level || 0 };
+    const { icon, ...rest } = x, k = JSON.stringify(rest);
+    if (!seen.has(k)) { seen.set(k, pool.length); pool.push(x); }
+    return seen.get(k);
+  });
+  const now = put(eq?.item_equipment), pre = [1, 2, 3].map(k => put(eq?.['item_equipment_preset_' + k]));
+  return cleanGear({ name, lv: basic?.character_level, job: basic?.character_class || eq?.character_class, world: basic?.world_name, img: basic?.character_image, at, pool, now, pre, no: +eq?.preset_no || 0,
+    stat: Object.fromEntries((Array.isArray(stat?.final_stat) ? stat.final_stat : []).map(x => [x.stat_name, x.stat_value])),
+    sets: (Array.isArray(sets?.set_effect) ? sets.set_effect : []).filter(x => +x.total_set_count > 0).map(x => ({ n: x.set_name, c: x.total_set_count })) });
+}
+
 const fresh = () => clean(DEFAULTS);
 // 저장본, 붙여넣은 백업, 동기화된 데이터는 모두 이 함수를 거친다
 function clean(d) {
@@ -178,7 +213,7 @@ function clean(d) {
     spend: (Array.isArray(d.spend) ? d.spend : []).filter(s => s && isDate(s.d)).slice(-400).map(s => ({ d: s.d, a: sgn(s.a) })),
     inc: (Array.isArray(d.inc) ? d.inc : []).slice(0, 100).filter(x => x && typeof x === 'object').map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('n'), name: str(x.name, 40), amt: num(x.amt), phase: vp(x.phase), done: !!x.done })),
     events: (Array.isArray(d.events) ? d.events : []).slice(0, 100).filter(x => x && isDate(x.d)).map(x => ({ id: str(x.id, 30).replace(/[^\w-]/g, '') || uid('e'), d: x.d, t: str(x.t, 20), memo: str(x.memo, 60) })),
-    api: { name: str(d.api?.name, 20), at: str(d.api?.at, 16) }, main: MAINS.includes(d.main) ? d.main : '',
+    api: { name: str(d.api?.name, 20), at: str(d.api?.at, 16) }, main: MAINS.includes(d.main) ? d.main : '', gear: cleanGear(d.gear),
   };
 }
 function star(v) { const n = num(v); return n ? Math.min(30, Math.round(n)) : null; }
@@ -342,6 +377,39 @@ function renderSf() {
   $('taglist').innerHTML = S.tags.map((t, k) => `<li data-id="${t.id}"><input data-a="tagname" maxlength="20" aria-label="항목 이름" value="${esc(t.name)}"><span class="row"><button data-a="tagup" ${k ? '' : 'disabled'} aria-label="${esc(t.name)} 위로">위로</button><button data-a="tagdown" ${k < S.tags.length - 1 ? '' : 'disabled'} aria-label="${esc(t.name)} 아래로">아래로</button><button class="del" data-a="tagdel">삭제</button></span></li>`).join('') || '<li class="empty">아직 없어.</li>';
 }
 
+// 내 장비 탭
+let gearTab = 0; // 0 = 지금 착용, 1~3 = 프리셋
+const lineShort = t => t.replace('보스 몬스터 공격 시 데미지', '보공').replace('몬스터 방어율 무시', '방무').replace('크리티컬 데미지', '크뎀').replace('캐릭터 기준 ', '').replace('모든 스킬의 재사용 대기시간', '쿨감');
+const OPT_NAMES = { str: 'STR', dex: 'DEX', int: 'INT', luk: 'LUK', max_hp: 'HP', attack_power: '공', magic_power: '마', boss_damage: '보공', damage: '뎀', all_stat: '올스탯' };
+const gradeCls = g => 'g' + GRADES.indexOf(g);
+function bigNum(v) { const n = Math.round(+v || 0); return n < 1e4 ? n.toLocaleString('ko-KR') : n >= 1e8 ? `${Math.floor(n / 1e8).toLocaleString('ko-KR')}억 ${Math.floor(n % 1e8 / 1e4)}만` : `${Math.floor(n / 1e4)}만 ${n % 1e4}`; }
+function gearCard(x) {
+  const pot = (g, lines, h) => lines.length ? `<div class="gp ${gradeCls(g)}"><b>${h}${g ? ` ${esc(g)}` : ''}</b>${lines.map(l => `<span>${esc(lineShort(l))}</span>`).join('')}</div>` : '';
+  const opt = Object.entries(x.opt).map(([k, v]) => `${OPT_NAMES[k]} ${v.toLocaleString('ko-KR')}${['boss_damage', 'damage', 'all_stat'].includes(k) ? '%' : ''}`).join(', ');
+  const more = [x.scr ? `작 ${x.scr}회` : '', x.soul ? `소울 ${lineShort(x.soul).replace(" : ", " ")}` : ''].filter(Boolean).join(', ');
+  return `<li class="gc ${gradeCls(x.grade)}"><span class="gi">${x.icon ? `<img src="${esc(x.icon)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>
+    <div class="gh"><small>${esc(x.slot)}</small><h3>${esc(x.name)}${x.ring ? ` ${x.ring}레벨` : ''}</h3>${x.star ? `<p class="gs"><span aria-hidden="true">★</span> ${x.star}성</p>` : ''}</div>
+    ${pot(x.grade, x.lines, '잠재')}${pot(x.add, x.alines, '에디')}${opt ? `<p class="go"><b>추옵</b> ${opt}</p>` : ''}${more ? `<p class="go">${esc(more)}</p>` : ''}</li>`;
+}
+function renderGear() {
+  const g = S.gear, box = $('gearbox');
+  if (document.activeElement !== $('g-name')) $('g-name').value = S.api.name;
+  if (!g) { box.innerHTML = '<p class="empty">캐릭터 이름을 넣고 불러오기를 누르면 착용 장비가 여기 떠.</p>'; return; }
+  if (gearTab && !g.pre[gearTab - 1].length) gearTab = 0;
+  const list = (gearTab ? g.pre[gearTab - 1] : g.now).map(n => g.pool[n]).sort((a, b) => (GEAR_ORDER.indexOf(a.slot) + 99) % 99 - (GEAR_ORDER.indexOf(b.slot) + 99) % 99);
+  const pots = list.flatMap(x => [...x.lines, ...x.alines]), mag = lineSum(pots, 'mag%') > lineSum(pots, 'atk%');
+  const st = g.stat, pc = v => `${+(+v).toFixed(2)}%`;
+  const stats = [['보공', '보스 몬스터 데미지', pc], ['데미지', '데미지', pc], ['최종 데미지', '최종 데미지', pc], ['방무', '방어율 무시', pc], ['크뎀', '크리티컬 데미지', pc], ['크확', '크리티컬 확률', pc], mag ? ['마력', '마력', bigNum] : ['공격력', '공격력', bigNum], ['스타포스', '스타포스', bigNum], ['아케인포스', '아케인포스', bigNum], ['어센틱포스', '어센틱포스', bigNum]]
+    .filter(x => st[x[1]] != null).map(([t, k, f]) => `<div><dt>${t}</dt><dd>${f(st[k])}</dd></div>`).join('');
+  const sums = [['주스탯', 'main%'], mag ? ['마력', 'mag%'] : ['공격력', 'atk%'], ['보공', 'boss'], ['크뎀', 'crit']].map(([t, k]) => `<div><dt>${t}</dt><dd>${lineSum(pots, k)}%</dd></div>`).join('');
+  box.innerHTML = `<div class="gtop">${g.img ? `<img class="gface" src="${esc(g.img)}" alt="" referrerpolicy="no-referrer">` : ''}<div><h3 class="gname">${esc(g.name)}</h3><p>${[g.lv && `Lv.${g.lv}`, g.job, g.world].filter(Boolean).map(esc).join(', ')}</p>${st['전투력'] ? `<p>전투력 <b>${bigNum(st['전투력'])}</b></p>` : ''}<p class="memo">${esc(g.at)}에 불러옴</p></div></div>
+    ${stats ? `<h3 class="gsub">캐릭터 능력치</h3><dl class="gst">${stats}</dl>` : ''}
+    ${g.sets.length ? `<h3 class="gsub">세트 효과</h3><div class="chips">${g.sets.map(x => `<span>${esc(x.n.replace(/ 세트.*$/, ''))} ${x.c}</span>`).join('')}</div>` : ''}
+    <div class="gpre" role="group" aria-label="장비 프리셋">${[['지금 착용', g.now], ...g.pre.map((p, k) => [`프리셋 ${k + 1}`, p])].map(([t, p], k) => p.length ? `<button data-g="${k}" aria-pressed="${gearTab === k}">${t}${k && k === g.no ? ' (적용 중)' : ''}</button>` : '').join('')}</div>
+    <h3 class="gsub">이 장비들 잠재·에디 합계</h3><dl class="gst">${sums}</dl>
+    <ul class="gear">${list.map(gearCard).join('')}</ul>`;
+}
+
 function render() {
   const f = document.activeElement, fid = f?.closest?.('[data-id]')?.dataset.id, fa = f?.dataset?.a, fv = f?.dataset?.v;
   top();
@@ -349,7 +417,7 @@ function render() {
   $('pricedate').textContent = S.priceDate ? `시세 기준 ${S.priceDate}` : '';
   $('phases').innerHTML = S.phases.map(p => `<section class="phase" style="--c:var(--p${p.color})"><div><h2>${esc(p.name)}</h2><p data-head="${p.id}"></p></div><ul>${S.items.filter(i => i.phase === p.id).map(row).join('') || '<li class="empty">비어 있어. 아이템 추가로 채워.</li>'}</ul></section>`).join('');
   $('start').innerHTML = S.items.length ? '' : `<h2>처음이면 이렇게 시작해</h2><ol><li>"기간 관리"에서 목표 기간을 정해. 지금은 ${S.phases.map(p => esc(p.name)).join(', ')}이 있어.</li><li>"아이템 추가"로 살 템, 시세, 목표 성을 넣어.</li><li>맨 위에 보유 메소를 적어. 매일 고치면 하루 수입이 계산돼.</li></ol>`;
-  heads(); renderIncome(); renderInc(); renderEvents(); renderSf();
+  heads(); renderIncome(); renderInc(); renderEvents(); renderSf(); renderGear();
   if (document.activeElement !== $('api-name')) $('api-name').value = S.api.name;
   $('api-main').value = S.main;
   $('apistat').textContent = S.api.at ? `마지막으로 불러온 때: ${S.api.at}` : $('apistat').textContent;
@@ -707,13 +775,15 @@ try { $('api-key').value = localStorage.getItem(KEYAPI) || ''; } catch {}
 $('api-main').innerHTML = `<option value="">자동 (가장 높은 스탯)</option>` + MAINS.map(m => `<option>${m}</option>`).join('');
 $('api-main').onchange = e => { S.main = MAINS.includes(e.target.value) ? e.target.value : ''; commit(); };
 const API = 'https://open.api.nexon.com/maplestory/v1/';
-async function nx(path, key) {
+async function nx(path, key, again) {
   let res;
   try { res = await fetch(API + path, { headers: { 'x-nxopen-api-key': key } }); }
   catch { throw new Error('넥슨 서버에 연결하지 못했어. Claude 안에서 열었다면 외부 연결이 막혀 있어서 그래. 폴더의 index.html이나 GitHub Pages 주소로 열어서 해줘.'); }
   const j = await res.json().catch(() => ({}));
   if (!res.ok) {
     const c = j?.error?.name || '';
+    // 개발용 키는 1초에 5번까지라 잠깐 쉬고 한 번만 다시 시도
+    if (c === 'OPENAPI00007' && !again) { await new Promise(r => setTimeout(r, 1200)); return nx(path, key, true); }
     throw new Error(c === 'OPENAPI00005' ? 'API 키가 틀렸어. 키를 다시 복사해 넣어줘.' : c === 'OPENAPI00007' ? '호출 한도를 넘었어. 잠시 뒤에 다시 해줘.' : c === 'OPENAPI00003' || c === 'OPENAPI00004' ? '캐릭터를 못 찾았어. 이름을 확인해줘.' : `넥슨 API 오류 (${res.status} ${esc(c)}).`);
   }
   return j;
@@ -725,6 +795,24 @@ $('apiform').addEventListener('submit', e => {
   try { localStorage.setItem(KEYAPI, key); } catch {}
   apiLoad(key, name);
 });
+// 내 장비 탭. 저장된 키가 없을 때만 키 칸을 보여준다
+const hasKey = () => { try { return !!localStorage.getItem(KEYAPI); } catch { return false; } };
+$('g-keyl').hidden = hasKey();
+$('gearform').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('g-name').value.trim(), key = ($('g-keyl').hidden ? $('api-key').value : $('g-key').value).trim();
+  if (!key) { $('g-keyl').hidden = false; $('g-key').focus(); $('gearstat').textContent = 'API 키를 넣어줘.'; return; }
+  if (!name) { $('g-name').focus(); return; }
+  try { localStorage.setItem(KEYAPI, key); } catch {}
+  $('api-key').value = key; $('g-key').value = ''; $('g-keyl').hidden = true;
+  apiLoad(key, name);
+});
+$('gearbox').addEventListener('click', e => {
+  const b = e.target.closest('[data-g]'); if (!b) return;
+  gearTab = +b.dataset.g; renderGear(); $('gearbox').querySelector(`[data-g="${gearTab}"]`)?.focus();
+});
+// 아이콘을 못 불러오면(Claude 안에서는 외부 이미지가 막힘) 빈 칸으로 둔다
+$('gearbox').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
 // 로드맵 탭의 "API 갱신": 저장된 키와 캐릭터 이름으로 다시 불러온다
 $('apisync').onclick = () => {
   let key = ''; try { key = localStorage.getItem(KEYAPI) || ''; } catch {}
@@ -732,19 +820,22 @@ $('apisync').onclick = () => {
   apiLoad(key, S.api.name, true);
 };
 async function apiLoad(key, name, quick) {
-  const st = $('apistat'), go = $('api-go'), sb = $('apisync');
-  go.disabled = sb.disabled = true; st.textContent = '불러오는 중…'; sb.textContent = '불러오는 중…';
+  const st = $('apistat'), go = $('api-go'), sb = $('apisync'), gb = $('g-go'), gs = $('gearstat');
+  go.disabled = sb.disabled = gb.disabled = true; st.textContent = gs.textContent = '불러오는 중…'; sb.textContent = '불러오는 중…';
   try {
     const { ocid } = await nx('id?character_name=' + encodeURIComponent(name), key);
     if (!ocid) throw new Error('캐릭터를 못 찾았어. 이름을 확인해줘.');
     const q = 'ocid=' + encodeURIComponent(ocid);
     const [eq, sym] = await Promise.all([nx('character/item-equipment?' + q, key), nx('character/symbol-equipment?' + q, key)]);
+    // 내 장비 탭에만 쓰는 정보라 실패해도 장비는 그대로 불러온다
+    const more = [];
+    for (const u of ['basic', 'stat', 'set-effect']) more.push(await nx(`character/${u}?${q}`, key).catch(() => null));
     const old = clone(S), at = kst().slice(0, 16).replace('T', ' ');
     const gear = Array.isArray(eq?.item_equipment) ? eq.item_equipment : [];
     const found = [], done = [];
     for (const i of S.items) {
       if (i.kind !== 'gear' || !i.match) continue;
-      const m = i.match.startsWith('slot:') ? gear.filter(g => g.item_equipment_slot === i.match.slice(5)) : gear.filter(g => String(g.item_name ?? '').includes(i.match));
+      const m = i.match.startsWith('slot:') ? gear.filter(g => g.item_equipment_slot === i.match.slice(5) || g.item_equipment_part === i.match.slice(5)) : gear.filter(g => String(g.item_name ?? '').includes(i.match));
       if (!m.length) { delete i.eq; continue; }
       const g = m.sort((a, b) => (+b.starforce || 0) - (+a.starforce || 0))[0], s = +g.starforce || 0;
       i.eq = { star: s, name: str(g.item_name, 40), grade: str(g.potential_option_grade, 10), lines: [g.potential_option_1, g.potential_option_2, g.potential_option_3].filter(Boolean).map(x => str(x, 40)), add: str(g.additional_potential_option_grade, 10), alines: [g.additional_potential_option_1, g.additional_potential_option_2, g.additional_potential_option_3].filter(Boolean).map(x => str(x, 40)), opt: g.item_add_option && typeof g.item_add_option === 'object' ? Object.fromEntries(['str', 'dex', 'int', 'luk', 'max_hp', 'attack_power', 'magic_power', 'boss_damage', 'damage', 'all_stat'].map(k => [k, String(+g.item_add_option[k] || 0)])) : null, at };
@@ -766,15 +857,17 @@ async function apiLoad(key, name, quick) {
       it.price = it.base = Math.round(symLeft(it.sym).meso * 100) / 100;
       if (it.sym.lv.every(l => l >= 20) && !it.done) { it.done = true; done.push(it.name); }
     }
+    S.gear = gearFrom(eq, ...more, name, at); gearTab = 0;
     S.api = { name, at };
     commit();
     st.textContent = `불러옴 (${at}). 장비 ${found.length}개, 아케인심볼 ${symN}개 확인.` + (done.length ? ` 완료 처리: ${done.join(', ')}.` : '');
+    gs.textContent = '';
     if (done.length) toast(`API 갱신함. ${done.length}개 완료 처리: ${done.join(', ')}.`, '되돌리기', () => { S = old; commit(); });
     else if (quick) toast(`API 갱신함. 장비 ${found.length}개, 심볼 ${symN}개 확인.`);
   } catch (err) {
-    st.textContent = err.message || '불러오지 못했어.';
+    st.textContent = gs.textContent = err.message || '불러오지 못했어.';
     if (quick) toast(err.message || 'API를 불러오지 못했어.');
-  } finally { go.disabled = sb.disabled = false; sb.textContent = 'API 갱신'; sb.title = S.api.at ? `마지막 갱신 ${S.api.at}` : ''; }
+  } finally { go.disabled = sb.disabled = gb.disabled = false; sb.textContent = 'API 갱신'; sb.title = S.api.at ? `마지막 갱신 ${S.api.at}` : ''; }
 }
 
 // 백업
