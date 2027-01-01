@@ -55,7 +55,7 @@ const statLabel = m => m === 'HP' ? '최대 HP' : m;
 function lineSum(lines, k) {
   const get = re => lines.reduce((t, L) => { const m = String(L).match(re); return t + (m ? +m[1] : 0); }, 0);
   const one = { 'all%': /^올스탯\s*:?\s*\+(\d+)%$/, 'atk%': /^공격력\s*:?\s*\+(\d+)%$/, 'mag%': /^마력\s*:?\s*\+(\d+)%$/, atk: /^공격력\s*:?\s*\+(\d+)$/, mag: /^마력\s*:?\s*\+(\d+)$/,
-    crit: /^크리티컬 데미지\s*:?\s*\+(\d+)%/, boss: /^보스 몬스터 공격 시 데미지\s*:?\s*\+(\d+)%/, ied: /^몬스터 방어율 무시\s*:?\s*\+(\d+)%/, dmg: /^데미지\s*:?\s*\+(\d+)%/,
+    crit: /^크리티컬 데미지\s*:?\s*\+(\d+)%/, boss: /^보스 몬스터 (?:공격 시 )?데미지\s*:?\s*\+(\d+)%/, ied: /^몬스터 방어율 무시\s*:?\s*\+(\d+)%/, dmg: /^데미지\s*:?\s*\+(\d+)%/,
     cd: /재사용 대기시간\s*:?\s*-(\d+)초/, 'hp%': /^최대 HP\s*:?\s*\+(\d+)%$/, meso: /^메소 획득량\s*:?\s*\+(\d+)%/, drop: /^아이템 드롭률\s*:?\s*\+(\d+)%/ }[k];
   if (one) return get(one);
   if (k === 'main%') return Math.max(...mainsOf().map(m => get(new RegExp(`^${statLabel(m)}\\s*:?\\s*\\+(\\d+)%$`)))) + (S.main === 'HP' ? 0 : get(/^올스탯\s*:?\s*\+(\d+)%$/));
@@ -379,7 +379,7 @@ function renderSf() {
 
 // 내 장비 탭
 let gearTab = 0; // 0 = 지금 착용, 1~3 = 프리셋
-const lineShort = t => t.replace('보스 몬스터 공격 시 데미지', '보공').replace('몬스터 방어율 무시', '방무').replace('크리티컬 데미지', '크뎀').replace('캐릭터 기준 ', '').replace('모든 스킬의 재사용 대기시간', '쿨감');
+const lineShort = t => t.replace(/보스 몬스터 (?:공격 시 )?데미지/, '보공').replace('몬스터 방어율 무시', '방무').replace('크리티컬 데미지', '크뎀').replace('캐릭터 기준 ', '').replace('모든 스킬의 재사용 대기시간', '쿨감');
 const OPT_NAMES = { str: 'STR', dex: 'DEX', int: 'INT', luk: 'LUK', max_hp: 'HP', attack_power: '공', magic_power: '마', boss_damage: '보공', damage: '뎀', all_stat: '올스탯' };
 const gradeCls = g => 'g' + GRADES.indexOf(g);
 function bigNum(v) { const n = Math.round(+v || 0); return n < 1e4 ? n.toLocaleString('ko-KR') : n >= 1e8 ? `${Math.floor(n / 1e8).toLocaleString('ko-KR')}억 ${Math.floor(n % 1e8 / 1e4)}만` : `${Math.floor(n / 1e4)}만 ${n % 1e4}`; }
